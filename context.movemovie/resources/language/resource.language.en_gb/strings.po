@@ -1,0 +1,90 @@
+# Kodi Media Center language file
+# Addon Name: Move Movie
+# Addon id: context.movemovie
+# Addon Provider: amandiofr
+msgid ""
+msgstr ""
+
+msgctxt "#30000"
+msgid "Move to..."
+msgstr ""
+
+msgctxt "#30001"
+msgid "Root folder"
+msgstr ""
+
+msgctxt "#30002"
+msgid "The folder that contains all your category subfolders, e.g. smb://NAS/Films/"
+msgstr ""
+
+msgctxt "#30003"
+msgid "Category folders (separated by |)"
+msgstr ""
+
+msgctxt "#30004"
+msgid "List of subfolder names under the root folder, separated by the | character, e.g. Action|Comedy|Drama"
+msgstr ""
+
+msgctxt "#30005"
+msgid "General"
+msgstr ""
+
+msgctxt "#30006"
+msgid "Suggest a folder from the movie's genres"
+msgstr ""
+
+msgctxt "#30007"
+msgid "Genre to folder mapping (Genre=Folder, separated by ;)"
+msgstr ""
+
+msgctxt "#30008"
+msgid "Ask for confirmation before moving"
+msgstr ""
+
+msgctxt "#30009"
+msgid "Move '%s' to:"
+msgstr ""
+
+msgctxt "#30010"
+msgid "Move '%s' to '%s'?"
+msgstr ""
+
+msgctxt "#30011"
+msgid "Movie moved successfully"
+msgstr ""
+
+msgctxt "#30012"
+msgid "This movie is already in that folder"
+msgstr ""
+
+msgctxt "#30013"
+msgid "Could not read this movie's info from the Kodi library"
+msgstr ""
+
+msgctxt "#30014"
+msgid "Error while moving the file(s)"
+msgstr ""
+
+msgctxt "#30015"
+msgid "Error while updating the Kodi library"
+msgstr ""
+
+msgctxt "#30016"
+msgid "File(s) moved, but the destination folder is not yet known to the library. The library entry was NOT updated — no automatic scan was started. Please scan that folder manually when you're ready."
+msgstr ""
+
+msgctxt "#30017"
+msgid "Suggested folder: %s"
+msgstr ""
+
+msgctxt "#30018"
+msgid "Use suggestion"
+msgstr ""
+
+msgctxt "#30019"
+msgid "Choose another folder"
+msgstr ""
+
+msgctxt "#30020"
+msgid "No category folders are configured. Please set them in the addon settings."
+msgstr ""

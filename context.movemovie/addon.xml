@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="context.movemovie"
+       name="Déplacer le film"
+       version="1.0.0"
+       provider-name="amandiofr">
+
+    <requires>
+        <import addon="xbmc.python" version="3.0.0"/>
+    </requires>
+
+    <extension point="kodi.context.item">
+        <menu id="kodi.core.main">
+            <item library="context.py">
+                <label>30000</label>
+                <visible>String.IsEqual(ListItem.DBTYPE,movie)</visible>
+            </item>
+        </menu>
+    </extension>
+
+    <extension point="xbmc.addon.metadata">
+        <summary lang="fr_FR">Déplace un film vers un autre dossier de catégorie tout en conservant ses infos Kodi</summary>
+        <summary lang="en_GB">Move a movie to another category folder while keeping its Kodi library info</summary>
+        <description lang="fr_FR">Ajoute une action "Déplacer vers..." dans le menu contextuel d'un film. Le fichier (et ses fichiers associés .nfo/poster/fanart) est déplacé physiquement vers un autre sous-dossier via les API Kodi (compatible SMB), et la bibliothèque Kodi est mise à jour directement en base pour conserver titre, jaquette, résumé, acteurs, réalisateur, genres, note et statut vu/non vu — sans nouveau scraping.</description>
+        <description lang="en_GB">Adds a "Move to..." action to a movie's context menu. The file (and its associated .nfo/poster/fanart files) is physically moved to another subfolder using Kodi's own APIs (SMB-compatible), and the Kodi library is updated directly in the database to keep title, artwork, plot, cast, director, genres, rating and watched status — without a new scrape.</description>
+        <platform>all</platform>
+        <license>MIT</license>
+        <assets>
+            <icon>icon.png</icon>
+        </assets>
+    </extension>
+
+</addon>
