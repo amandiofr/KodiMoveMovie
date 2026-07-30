@@ -1,0 +1,90 @@
+# Kodi Media Center language file
+# Addon Name: Move Movie
+# Addon id: context.movemovie
+# Addon Provider: amandiofr
+msgid ""
+msgstr ""
+
+msgctxt "#30000"
+msgid "Move to..."
+msgstr "Déplacer vers..."
+
+msgctxt "#30001"
+msgid "Root folder"
+msgstr "Dossier racine"
+
+msgctxt "#30002"
+msgid "The folder that contains all your category subfolders, e.g. smb://NAS/Films/"
+msgstr "Le dossier qui contient tous vos sous-dossiers de catégorie, ex. smb://NAS/Films/"
+
+msgctxt "#30003"
+msgid "Category folders (separated by |)"
+msgstr "Dossiers de catégorie (séparés par |)"
+
+msgctxt "#30004"
+msgid "List of subfolder names under the root folder, separated by the | character, e.g. Action|Comedy|Drama"
+msgstr "Liste des noms de sous-dossiers sous le dossier racine, séparés par le caractère |, ex. Action|Comédie|Drame"
+
+msgctxt "#30005"
+msgid "General"
+msgstr "Général"
+
+msgctxt "#30006"
+msgid "Suggest a folder from the movie's genres"
+msgstr "Suggérer un dossier à partir des genres du film"
+
+msgctxt "#30007"
+msgid "Genre to folder mapping (Genre=Folder, separated by ;)"
+msgstr "Correspondance genre → dossier (Genre=Dossier, séparés par ;)"
+
+msgctxt "#30008"
+msgid "Ask for confirmation before moving"
+msgstr "Demander confirmation avant de déplacer"
+
+msgctxt "#30009"
+msgid "Move '%s' to:"
+msgstr "Déplacer « %s » vers :"
+
+msgctxt "#30010"
+msgid "Move '%s' to '%s'?"
+msgstr "Déplacer « %s » vers « %s » ?"
+
+msgctxt "#30011"
+msgid "Movie moved successfully"
+msgstr "Film déplacé avec succès"
+
+msgctxt "#30012"
+msgid "This movie is already in that folder"
+msgstr "Ce film est déjà dans ce dossier"
+
+msgctxt "#30013"
+msgid "Could not read this movie's info from the Kodi library"
+msgstr "Impossible de lire les informations de ce film depuis la bibliothèque Kodi"
+
+msgctxt "#30014"
+msgid "Error while moving the file(s)"
+msgstr "Erreur lors du déplacement du/des fichier(s)"
+
+msgctxt "#30015"
+msgid "Error while updating the Kodi library"
+msgstr "Erreur lors de la mise à jour de la bibliothèque Kodi"
+
+msgctxt "#30016"
+msgid "File(s) moved, but the destination folder is not yet known to the library. The library entry was NOT updated — no automatic scan was started. Please scan that folder manually when you're ready."
+msgstr "Fichier(s) déplacé(s), mais ce dossier de destination est inconnu de la bibliothèque. La fiche n'a PAS été mise à jour — aucun scan automatique n'a été lancé. Faites un scan manuel de ce dossier quand vous le souhaitez."
+
+msgctxt "#30017"
+msgid "Suggested folder: %s"
+msgstr "Dossier suggéré : %s"
+
+msgctxt "#30018"
+msgid "Use suggestion"
+msgstr "Utiliser la suggestion"
+
+msgctxt "#30019"
+msgid "Choose another folder"
+msgstr "Choisir un autre dossier"
+
+msgctxt "#30020"
+msgid "No category folders are configured. Please set them in the addon settings."
+msgstr "Aucun dossier de catégorie n'est configuré. Configurez-les dans les paramètres de l'addon."
