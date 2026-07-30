@@ -53,9 +53,15 @@ Cet addon écrit directement dans la base SQLite de Kodi. C'est l'approche stand
 
 ## Installation
 
-1. Copiez ce dossier (`context.movemovie/`) dans `userdata/addons/` de votre installation Kodi (sur la Mi Box, ou via le gestionnaire de fichiers Kodi en pointant vers un zip).
-2. Ou : compressez le dossier en `context.movemovie.zip` et installez-le via *Paramètres → Extensions → Installer depuis un fichier zip*.
-3. Activez l'addon si nécessaire (*Paramètres → Extensions → Mes extensions → Extensions divers*).
+Télécharger `context.movemovie.zip` depuis la page [Releases](https://github.com/amandiofr/KodiMoveMovie/releases/latest) de ce dépôt, puis l'amener sur l'appareil Kodi cible par l'une de ces méthodes :
+
+- **Navigateur sur l'appareil** (ex. Shield avec un navigateur installé) : ouvrir la page Releases, télécharger le zip, puis dans Kodi *Paramètres → Extensions → Installer depuis un fichier zip* → naviguer jusqu'au dossier de téléchargement du navigateur (souvent `Download/` en stockage local) → sélectionner `context.movemovie.zip`.
+- **Via le NAS** : copier le zip dans un dossier accessible en SMB (le NAS étant déjà une source de confiance pour Kodi), puis *Installer depuis un fichier zip* → naviguer jusqu'à ce partage.
+- **Via ADB** : `adb push context.movemovie.zip /sdcard/Download/`, puis *Installer depuis un fichier zip* → dossier `Download`.
+
+Dans tous les cas, l'addon s'active automatiquement après installation (visible dans *Paramètres → Extensions → Mes extensions → Extensions diverses* si besoin de vérifier).
+
+Pensez à adapter le **dossier racine** et la **liste des dossiers de catégorie** dans les paramètres de l'addon avant la première utilisation (voir [Configuration](#configuration)).
 
 ## Configuration
 
@@ -81,4 +87,4 @@ Sur un film, dans la bibliothèque Kodi : appui long / OK long → **"Déplacer 
 
 - Ne gère que les films de la bibliothèque vidéo (pas les séries).
 - Le déplacement repose sur `xbmcvfs.rename()` entre deux sous-dossiers du **même** partage SMB (le dossier racine configuré). Si votre configuration NAS/SMB ne supporte pas cette opération pour une raison quelconque, l'addon ne fera **aucune** copie de repli — il vous préviendra simplement de l'échec, sans rien avoir déplacé.
-- Testé conceptuellement contre la documentation et le schéma de base Kodi 19–21 ; n'a pas pu être testé en conditions réelles (Mi Box + NAS QNAP) au moment de l'écriture — validez sur un film sans importance avant de l'utiliser sur toute votre bibliothèque.
+- Testé conceptuellement contre la documentation et le schéma de base Kodi 19–21 ; n'a pas pu être testé en conditions réelles (Shield + NAS QNAP) au moment de l'écriture — validez sur un film sans importance avant de l'utiliser sur toute votre bibliothèque.
