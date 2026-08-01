@@ -1,26 +1,37 @@
 # -*- coding: utf-8 -*-
-"""Déplacement physique des fichiers d'un film (fichier vidéo + fichiers associés).
+"""Physical move of a movie's files (video file + associated files).
 
-Le déplacement se fait exclusivement via xbmcvfs.rename() : source et
-destination étant toujours sur le même partage SMB (même dossier racine
-configuré), c'est une opération de métadonnées côté serveur — aucune donnée
-ne transite par la Mi Box, donc quasi instantané même pour un gros fichier.
+The move is done exclusively via xbmcvfs.rename(): source and destination
+are always on the same SMB share (same root folder, deduced from the
+current movie by context.py), so it's a server-side metadata operation — no
+data goes through the Kodi device, so it's near-instant even for a large
+file.
 
-Si rename() échoue, AUCUN repli sur une copie n'est tenté (choix explicite :
-une copie de plusieurs Go est nettement plus lente et n'est pas ce que
-l'utilisateur veut) — l'opération s'arrête et l'erreur exacte est remontée
-à l'appelant pour être affichée à l'utilisateur.
+If rename() fails, NO fallback to a copy is attempted (deliberate choice: a
+multi-GB copy is much slower and isn't what the user wants) — the operation
+stops and the exact error is passed back to the caller to display to the
+user.
 """
 
 import xbmcvfs
 
 
 class MoveError(Exception):
-    pass
+    """`code` is a stable identifier the caller maps to a localized string
+    (see resources/lib/errors.py); `params` holds the values to format it
+    with."""
+
+    def __init__(self, code, *params):
+        super().__init__(code, *params)
+        self.code = code
+        self.params = params
+
+    def __str__(self):
+        return ' '.join([self.code] + [str(p) for p in self.params])
 
 
 def _split(path):
-    """Sépare un chemin Kodi (toujours en '/') en (dossier, nom_fichier)."""
+    """Splits a Kodi path (always using '/') into (directory, filename)."""
     idx = path.rfind('/')
     return path[:idx + 1], path[idx + 1:]
 
@@ -31,32 +42,32 @@ def _basename_without_ext(filename):
 
 
 def find_related_files(main_path):
-    """Renvoie la liste des fichiers du même dossier partageant le même nom de base
-    (ex: Film.mkv, Film.nfo, Film-poster.jpg, Film-fanart.jpg)."""
+    """Returns the list of files in the same folder sharing the same base
+    name (e.g. Film.mkv, Film.nfo, Film-poster.jpg, Film-fanart.jpg)."""
     directory, filename = _split(main_path)
     base = _basename_without_ext(filename)
 
     dirs, files = xbmcvfs.listdir(directory)
     related = [f for f in files if f == filename or f.startswith(base + '.') or f.startswith(base + '-')]
 
-    # Le fichier principal doit être en tête et présent une seule fois.
+    # The main file must come first and appear only once.
     if filename in related:
         related.remove(filename)
     return [directory + filename] + [directory + f for f in related]
 
 
 def _resolve_conflict_free_names(file_paths, dest_dir):
-    """Calcule, pour tout le lot, un jeu de noms de destination qui n'entre
-    en conflit avec rien dans dest_dir. Le nom de base du fichier principal
-    est incrémenté ("Film (1).mkv", "Film (2).mkv"...) jusqu'à ce que TOUS
-    les fichiers du lot (vidéo + .nfo + poster + fanart...) soient libres à
-    ce nouveau nom de base — sinon .nfo/poster risqueraient de se retrouver
-    associés à un nom de base différent de la vidéo."""
+    """Computes, for the whole batch, a set of destination names that don't
+    conflict with anything in dest_dir. The main file's base name is
+    incremented ("Film (1).mkv", "Film (2).mkv"...) until ALL files of the
+    batch (video + .nfo + poster + fanart...) are free under that new base
+    name — otherwise .nfo/poster could end up associated with a different
+    base name than the video."""
     main_path = file_paths[0]
     _, main_filename = _split(main_path)
     original_base = _basename_without_ext(main_filename)
 
-    # Suffixe propre à chaque fichier : '.mkv', '.nfo', '-poster.jpg'...
+    # Suffix specific to each file: '.mkv', '.nfo', '-poster.jpg'...
     suffixes = []
     for path in file_paths:
         _, filename = _split(path)
@@ -73,39 +84,37 @@ def _resolve_conflict_free_names(file_paths, dest_dir):
 
 
 def move_files(file_paths, dest_dir):
-    """Renomme (xbmcvfs.rename) chaque fichier de file_paths vers dest_dir.
-    Si un nom existe déjà à la destination, le nom de base est incrémenté
-    ("Film (1).mkv", ...) pour tout le lot plutôt que d'abandonner. Si un
-    rename() échoue, AUCUNE copie n'est tentée : on annule (en remettant en
-    place les fichiers déjà déplacés dans ce même lot) et on lève MoveError
-    avec la raison exacte.
+    """Renames (xbmcvfs.rename) each file in file_paths to dest_dir. If a
+    name already exists at the destination, the base name is incremented
+    ("Film (1).mkv", ...) for the whole batch rather than giving up. If a
+    rename() fails, NO copy is attempted: it rolls back (putting back the
+    files already moved in this same batch) and raises MoveError with the
+    exact reason.
 
-    Renvoie la liste des nouveaux chemins (dans le même ordre, noms
-    éventuellement incrémentés)."""
+    Returns the list of new paths (in the same order, names possibly
+    incremented)."""
     if not dest_dir.endswith('/'):
         dest_dir += '/'
 
     if not xbmcvfs.exists(dest_dir):
-        if not xbmcvfs.mkdirs(dest_dir):
-            raise MoveError('Impossible de créer le dossier de destination : %s' % dest_dir)
+        raise MoveError('dest_not_found', dest_dir)
 
     dest_names = _resolve_conflict_free_names(file_paths, dest_dir)
 
-    moved = []  # (src, dest) déjà renommés avec succès, pour rollback si besoin
+    moved = []  # (src, dest) already renamed successfully, for rollback if needed
     new_paths = []
 
     try:
         for src, dest_name in zip(file_paths, dest_names):
             dest = dest_dir + dest_name
 
-            # Garde-fou : un autre processus pourrait avoir créé ce fichier
-            # entre la résolution des noms ci-dessus et ce renommage.
+            # Safety net: another process could have created this file
+            # between the name resolution above and this rename.
             if xbmcvfs.exists(dest):
-                raise MoveError('Un fichier existe déjà à la destination : %s' % dest)
+                raise MoveError('dest_conflict', dest)
 
             if not xbmcvfs.rename(src, dest):
-                raise MoveError('Le déplacement a échoué (rename refusé par le serveur) : %s -> %s'
-                                 % (src, dest))
+                raise MoveError('rename_failed', src, dest)
 
             moved.append((src, dest))
             new_paths.append(dest)

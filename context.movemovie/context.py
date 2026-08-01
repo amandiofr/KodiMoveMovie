@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
-"""Point d'entrée du menu contextuel "Déplacer vers...".
+"""Entry point for the "Move to..." context menu action.
 
-Lancé par Kodi avec sys.listitem pointant sur le film sélectionné (voir
-l'extension kodi.context.item dans addon.xml).
+Launched by Kodi with sys.listitem pointing at the selected movie (see the
+kodi.context.item extension in addon.xml).
 """
 
 import os
 import sys
+from urllib.parse import urlparse, urlunparse
 
 import xbmc
 import xbmcaddon
@@ -16,6 +17,7 @@ ADDON = xbmcaddon.Addon()
 ADDON_PATH = ADDON.getAddonInfo('path')
 sys.path.insert(0, os.path.join(ADDON_PATH, 'resources', 'lib'))
 
+import errors  # noqa: E402
 import mover  # noqa: E402
 import settings as addon_settings  # noqa: E402
 import videodb  # noqa: E402
@@ -28,33 +30,35 @@ def _(string_id, *args):
     return text % args if args else text
 
 
-def _current_relative_folder(current_dir, root):
-    if not current_dir.startswith(root):
-        return None
-    return current_dir[len(root):].rstrip('/')
+def _root_and_category(current_dir):
+    """Deduces (root_folder, current_subfolder_name) from the current
+    movie — no setting to provide: the root is simply the parent folder of
+    the category subfolder the movie is already in.
+    E.g.: smb://NAS/Films/A voir/ -> (smb://NAS/Films/, 'A voir')
+
+    Since the root is always derived from `current_dir` itself, it
+    necessarily shares the same scheme/host — no risk of comparing or
+    combining two different representations of the same SMB share (hostname
+    vs IP:port), unlike when the root came from a separate setting.
+
+    Returns (None, None) if `current_dir` has no usable parent folder (the
+    movie would be directly at the share's root, with no category folder
+    above it)."""
+    parsed = urlparse(current_dir)
+    segments = [s for s in parsed.path.split('/') if s]
+    if len(segments) < 2:
+        return None, None
+    root_path = '/' + '/'.join(segments[:-1]) + '/'
+    root = urlunparse((parsed.scheme, parsed.netloc, root_path, '', '', ''))
+    return root, segments[-1]
 
 
-def _choose_destination(title, genres, current_dir, root, folders):
+def _choose_destination(title, current_relative, folders):
     if not folders:
         DIALOG.notification(ADDON.getAddonInfo('name'), _(30020), icon=xbmcgui.NOTIFICATION_WARNING)
         return None
 
-    current_relative = _current_relative_folder(current_dir, root)
-
-    if addon_settings.get_auto_suggest():
-        suggestion = addon_settings.suggest_folder(genres)
-        if suggestion and suggestion in folders and suggestion != current_relative:
-            choice = DIALOG.yesno(
-                heading=title,
-                message=_(30017, suggestion),
-                yeslabel=_(30018),
-                nolabel=_(30019),
-            )
-            if choice:
-                return suggestion
-            # sinon, on continue vers la liste complète ci-dessous
-
-    labels = [f + '  ✓' if f == current_relative else f for f in folders]
+    labels = [f + _(30022) if f == current_relative else f for f in folders]
     index = DIALOG.select(_(30009, title), labels)
     if index == -1:
         return None
@@ -68,18 +72,25 @@ def main():
     dbid = tag.getDbId()
     current_path = listitem.getPath()
     title = tag.getTitle() or current_path
-    genres = tag.getGenres()
 
     if dbid is None or dbid <= 0 or not current_path:
         DIALOG.notification(ADDON.getAddonInfo('name'), _(30013), icon=xbmcgui.NOTIFICATION_ERROR)
         return
 
-    root = addon_settings.get_root_folder()
-    folders = addon_settings.get_folders()
-
     current_dir = current_path[:current_path.rfind('/') + 1]
+    root, current_relative = _root_and_category(current_dir)
 
-    chosen_folder = _choose_destination(title, genres, current_dir, root, folders)
+    if root is None:
+        # The movie is directly at the share's root, with no category
+        # folder above it: nothing to deduce a root from, so nothing to offer.
+        xbmc.log('[context.movemovie] %s : pas de dossier de catégorie au-dessus, action ignorée' % current_dir,
+                  xbmc.LOGINFO)
+        DIALOG.ok(ADDON.getAddonInfo('name'), _(30021, current_dir))
+        return
+
+    folders = addon_settings.get_folders(root)
+
+    chosen_folder = _choose_destination(title, current_relative, folders)
     if not chosen_folder:
         return
 
@@ -89,9 +100,8 @@ def main():
         DIALOG.notification(ADDON.getAddonInfo('name'), _(30012), icon=xbmcgui.NOTIFICATION_INFO)
         return
 
-    if addon_settings.get_confirm():
-        if not DIALOG.yesno(heading=title, message=_(30010, title, chosen_folder)):
-            return
+    if not DIALOG.yesno(heading=title, message=_(30010, title, chosen_folder)):
+        return
 
     related_files = mover.find_related_files(current_path)
 
@@ -99,8 +109,9 @@ def main():
         new_paths = mover.move_files(related_files, dest_dir)
     except mover.MoveError as e:
         xbmc.log('[context.movemovie] %s' % e, xbmc.LOGERROR)
-        DIALOG.notification(ADDON.getAddonInfo('name'), '%s : %s' % (_(30014), e),
-                             icon=xbmcgui.NOTIFICATION_ERROR, time=10000)
+        # Persistent dialog (not a notification that disappears) to make
+        # sure the failure and its exact reason are actually seen.
+        DIALOG.ok(ADDON.getAddonInfo('name'), _(30014, errors.localize(ADDON, e)))
         return
 
     new_main_path = new_paths[0]
@@ -109,18 +120,41 @@ def main():
     art_path_map = dict(zip(related_files, new_paths))
 
     try:
-        videodb.update_movie_path(dbid, current_dir, old_filename, dest_dir, new_filename, art_path_map)
+        unmatched_art = videodb.update_movie_path(
+            dbid, current_dir, old_filename, dest_dir, new_filename, art_path_map)
         DIALOG.notification(ADDON.getAddonInfo('name'), _(30011), icon=xbmcgui.NOTIFICATION_INFO)
+        if unmatched_art:
+            # The move and the movie's DB update succeeded, but at least
+            # one local poster/fanart could not be matched in the 'art'
+            # table (it still points to the old path): worth reporting
+            # precisely rather than implying a fully clean success.
+            details = '[CR]'.join('%s[CR]-> %s' % (old, new) for old, new in unmatched_art)
+            xbmc.log('[context.movemovie] jaquette(s)/fanart(s) non retrouvée(s) en base : %s' % unmatched_art,
+                      xbmc.LOGWARNING)
+            DIALOG.ok(ADDON.getAddonInfo('name'), _(30023, details))
+
+        # Always refresh online: rewriting the path in SQL alone doesn't
+        # always make the poster display correctly again — only a genuine
+        # refresh (re-scrape) guarantees it.
+        _successes, refresh_failures = videodb.refresh_movies([(dbid, title)])
+        if refresh_failures:
+            xbmc.log('[context.movemovie] rafraîchissement après déplacement échoué pour %s : %s'
+                      % (title, refresh_failures[0][1]), xbmc.LOGWARNING)
+            DIALOG.ok(ADDON.getAddonInfo('name'), _(30024, title, refresh_failures[0][1]))
     except videodb.PathNotLibraryKnown:
-        # Le fichier est déplacé sur le disque, mais ce dossier de destination
-        # n'est pas encore connu de la bibliothèque Kodi : on ne déclenche
-        # AUCUN scan ni scraping automatique (choix explicite). La fiche du
-        # film reste donc en base avec l'ancien chemin ; un scan manuel de ce
-        # dossier, fait par l'utilisateur quand il le souhaite, est nécessaire.
-        DIALOG.notification(ADDON.getAddonInfo('name'), _(30016), icon=xbmcgui.NOTIFICATION_WARNING, time=10000)
+        # The file is moved on disk, but this destination folder isn't yet
+        # known to the Kodi library: no scan or scrape is triggered
+        # automatically (deliberate choice). The movie's DB entry therefore
+        # still has the old path; a manual scan of that folder, done by the
+        # user whenever they want, is required. A dialog (not a plain
+        # notification) so this case isn't missed: it's precisely the one
+        # that looks like it happens silently.
+        xbmc.log('[context.movemovie] %s : dossier de destination (%s) inconnu de la bibliothèque, DB non mise à jour'
+                  % (current_path, dest_dir), xbmc.LOGWARNING)
+        DIALOG.ok(ADDON.getAddonInfo('name'), _(30016, dest_dir))
     except videodb.VideoDbError as e:
         xbmc.log('[context.movemovie] %s' % e, xbmc.LOGERROR)
-        DIALOG.notification(ADDON.getAddonInfo('name'), _(30015), icon=xbmcgui.NOTIFICATION_ERROR)
+        DIALOG.ok(ADDON.getAddonInfo('name'), _(30015, errors.localize(ADDON, e)))
         return
 
     xbmc.executebuiltin('Container.Refresh')

@@ -24,7 +24,8 @@ Kodi ne propose **aucune API officielle** pour changer le chemin d'un film sans 
 Cet addon utilise donc l'approche recommandée par le wiki Kodi ("HOW-TO:Update SQL databases when files move") et par des addons connus comme *Database Cleaner* : il modifie **directement** les tables `path`/`files`/`art` de la base `MyVideosNNN.db` après avoir déplacé le fichier sur le disque via les API `xbmcvfs` (compatibles SMB).
 
 1. Le fichier vidéo + tous les fichiers du même nom (`.nfo`, `-poster.jpg`, `-fanart.jpg`, etc.) sont **déplacés** (`xbmcvfs.rename`, pas une copie) vers le dossier de destination. Source et destination étant sur le même partage SMB, c'est une opération de métadonnées côté serveur NAS — quasi instantané, même pour un fichier de plusieurs Go, contrairement à une copie qui ferait transiter toutes les données sur le réseau. Si un nom identique existe déjà à destination, le nom est incrémenté (`Film (1).mkv`, etc.) pour tout le lot plutôt que d'échouer.
-2. La base Kodi est mise à jour pour pointer vers le nouveau chemin (et le nouveau nom si incrémenté), **sans toucher au reste des métadonnées** (donc le casting est bien conservé, contrairement à un scénario "supprimer puis réimporter").
+2. La base Kodi est mise à jour pour pointer vers le nouveau chemin (et le nouveau nom si incrémenté), **sans toucher au reste des métadonnées** (donc le casting est bien conservé, contrairement à un scénario "supprimer puis réimporter"). Les jaquettes/fanarts locaux sont également corrigés : Kodi stocke la quasi-totalité des entrées d'artwork au format `image://<chemin encodé>/`, y compris pour un fichier local — l'addon décode systématiquement ce format avant de comparer, sans quoi la jaquette/fanart continuerait de pointer vers l'ancien emplacement (supprimé) après déplacement, sans qu'aucune erreur ne soit visible.
+3. Le film est ensuite **rafraîchi en ligne automatiquement** (équivalent d'"Actualiser", nécessite une connexion internet) : c'est la seule méthode qui garantisse à coup sûr un affichage correct de la jaquette après une mise à jour directe en base. Si ce rafraîchissement échoue (pas de connexion, film introuvable en ligne...), un message vous l'indique — le déplacement et la mise à jour de la fiche restent acquis, seule la jaquette peut alors nécessiter un rafraîchissement manuel ultérieur.
 
 **Si `rename()` échoue** (serveur/partage qui refuse l'opération), l'addon **n'essaie jamais de copier** à la place — il annule ce qui a déjà été déplacé dans le même lot (remise en place automatique) et vous indique l'erreur exacte renvoyée par le serveur.
 
@@ -59,32 +60,26 @@ Télécharger `context.movemovie.zip` depuis la page [Releases](https://github.c
 - **Via le NAS** : copier le zip dans un dossier accessible en SMB (le NAS étant déjà une source de confiance pour Kodi), puis *Installer depuis un fichier zip* → naviguer jusqu'à ce partage.
 - **Via ADB** : `adb push context.movemovie.zip /sdcard/Download/`, puis *Installer depuis un fichier zip* → dossier `Download`.
 
-Dans tous les cas, l'addon s'active automatiquement après installation (visible dans *Paramètres → Extensions → Mes extensions → Extensions diverses* si besoin de vérifier).
-
-Pensez à adapter le **dossier racine** et la **liste des dossiers de catégorie** dans les paramètres de l'addon avant la première utilisation (voir [Configuration](#configuration)).
+Dans tous les cas, l'addon s'active automatiquement après installation (visible dans *Paramètres → Extensions → Mes extensions → Extensions diverses* si besoin de vérifier). Il n'y a aucun réglage à faire avant la première utilisation (voir [Configuration](#configuration)).
 
 ## Configuration
 
-Dans les paramètres de l'addon :
-
-| Réglage | Description |
-|---|---|
-| Dossier racine | Le dossier contenant vos sous-dossiers de catégorie, ex. `smb://NAS/Films/` |
-| Dossiers de catégorie | Liste des noms de sous-dossiers séparés par `\|`, ex. `Action\|Comédie\|Drame\|Science-Fiction\|Thriller\|A voir` |
-| Demander confirmation | Affiche une confirmation avant chaque déplacement |
-| Suggérer un dossier à partir des genres | Propose automatiquement un dossier selon les genres Kodi du film |
-| Correspondance genre → dossier | Table `Genre=Dossier` séparée par `;`, ex. `Science-Fiction=Science-Fiction;Comedy=Comédie;Drama=Drame` |
-
-Ces réglages sont modifiables sans toucher au code.
+Cet addon **n'a aucun réglage** : pas de dossier racine à configurer (déduit automatiquement à chaque utilisation à partir du film sur lequel vous l'invoquez — c'est le dossier qui contient le sous-dossier de catégorie où se trouve déjà ce film, ex. si le film est dans `Films/A voir/`, la racine déduite est `Films/`), pas de liste de dossiers (exactement les sous-dossiers déjà présents sur le disque à cet endroit), et la confirmation avant déplacement est toujours demandée. L'addon **ne crée jamais** de dossier — le dossier de destination doit déjà exister.
 
 ## Utilisation
 
 Sur un film, dans la bibliothèque Kodi : appui long / OK long → **"Déplacer vers..."** → choisir le dossier → confirmer.
+
+## Réparation ponctuelle de toute la bibliothèque (outil interne)
+
+`repair.py` analyse et corrige en une fois les jaquettes/fanarts de **toute** la bibliothèque (fichiers locaux cassés, puis rafraîchissement en ligne groupé des films qui en ont besoin), avec confirmation à chaque étape. Il n'est pas exposé dans le menu contextuel par défaut — le déplacement rafraîchit déjà automatiquement le film concerné (voir ci-dessus). Pour le réactiver ponctuellement, décommenter son `<item>` dans `addon.xml`.
 
 ---
 
 ## Limitations connues
 
 - Ne gère que les films de la bibliothèque vidéo (pas les séries).
-- Le déplacement repose sur `xbmcvfs.rename()` entre deux sous-dossiers du **même** partage SMB (le dossier racine configuré). Si votre configuration NAS/SMB ne supporte pas cette opération pour une raison quelconque, l'addon ne fera **aucune** copie de repli — il vous préviendra simplement de l'échec, sans rien avoir déplacé.
-- Testé conceptuellement contre la documentation et le schéma de base Kodi 19–21 ; n'a pas pu être testé en conditions réelles (Shield + NAS QNAP) au moment de l'écriture — validez sur un film sans importance avant de l'utiliser sur toute votre bibliothèque.
+- **"Déplacer vers..." n'apparaît que sur un film déjà scrapé dans la bibliothèque Kodi** (condition `ListItem.DBTYPE == movie` dans `addon.xml`). Ce n'est pas un bug : l'addon a besoin d'un identifiant de bibliothèque (`dbid`) et des métadonnées déjà en base pour pouvoir les conserver après déplacement — un fichier pas encore scrapé n'a ni l'un ni l'autre, il n'y aurait donc rien à préserver. Faites d'abord un scan de bibliothèque (ou attendez le scan automatique) pour qu'un film fraîchement ajouté dans `A voir/` apparaisse avec cette action.
+- **L'action refuse de s'exécuter si le film n'a pas de dossier de catégorie au-dessus de lui** (c-à-d s'il est directement à la racine du partage vidéo, sans aucun sous-dossier), et vous en informe par un message plutôt que de ne rien faire silencieusement. Kodi ne permettant pas de faire dépendre l'affichage d'un élément de menu contextuel d'un réglage/état dynamique, l'entrée "Déplacer vers..." reste visible pour tout film de la bibliothèque — mais un film placé directement à la racine déclenchera ce message au lieu d'ouvrir le sélecteur de dossier, faute de pouvoir en déduire une liste de destinations.
+- Le déplacement repose sur `xbmcvfs.rename()` entre deux sous-dossiers du **même** partage SMB (le dossier parent du film, déduit automatiquement). Si votre configuration NAS/SMB ne supporte pas cette opération pour une raison quelconque, l'addon ne fera **aucune** copie de repli — il vous préviendra simplement de l'échec, sans rien avoir déplacé.
+- Le rafraîchissement en ligne automatique après un déplacement nécessite une connexion internet et peut échouer si le film n'est pas trouvé par le scraper (vidéo personnelle, film très ancien ou obscur) — dans ce cas, un message vous l'indique ; le déplacement et la mise à jour de la fiche restent acquis.

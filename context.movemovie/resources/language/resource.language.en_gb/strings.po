@@ -9,36 +9,8 @@ msgctxt "#30000"
 msgid "Move to..."
 msgstr ""
 
-msgctxt "#30001"
-msgid "Root folder"
-msgstr ""
-
-msgctxt "#30002"
-msgid "The folder that contains all your category subfolders, e.g. smb://NAS/Films/"
-msgstr ""
-
-msgctxt "#30003"
-msgid "Category folders (separated by |)"
-msgstr ""
-
-msgctxt "#30004"
-msgid "List of subfolder names under the root folder, separated by the | character, e.g. Action|Comedy|Drama"
-msgstr ""
-
-msgctxt "#30005"
-msgid "General"
-msgstr ""
-
-msgctxt "#30006"
-msgid "Suggest a folder from the movie's genres"
-msgstr ""
-
-msgctxt "#30007"
-msgid "Genre to folder mapping (Genre=Folder, separated by ;)"
-msgstr ""
-
-msgctxt "#30008"
-msgid "Ask for confirmation before moving"
+msgctxt "#30036"
+msgid "Repair artwork (whole library)..."
 msgstr ""
 
 msgctxt "#30009"
@@ -62,29 +34,121 @@ msgid "Could not read this movie's info from the Kodi library"
 msgstr ""
 
 msgctxt "#30014"
-msgid "Error while moving the file(s)"
+msgid "Error while moving the file(s).[CR][CR]%s"
 msgstr ""
 
 msgctxt "#30015"
-msgid "Error while updating the Kodi library"
+msgid "Error while updating the Kodi library. The file(s) were moved on disk, but the library entry was NOT updated.[CR][CR]%s"
 msgstr ""
 
 msgctxt "#30016"
-msgid "File(s) moved, but the destination folder is not yet known to the library. The library entry was NOT updated — no automatic scan was started. Please scan that folder manually when you're ready."
-msgstr ""
-
-msgctxt "#30017"
-msgid "Suggested folder: %s"
-msgstr ""
-
-msgctxt "#30018"
-msgid "Use suggestion"
-msgstr ""
-
-msgctxt "#30019"
-msgid "Choose another folder"
+msgid "File(s) moved, but this destination folder is not yet known to the library. The library entry was NOT updated — no automatic scan was started.[CR][CR]Destination folder:[CR]%s[CR][CR]Scan that folder manually (even once) so the direct update works next time."
 msgstr ""
 
 msgctxt "#30020"
-msgid "No category folders are configured. Please set them in the addon settings."
+msgid "No other subfolder found next to this movie's folder."
+msgstr ""
+
+msgctxt "#30021"
+msgid "This movie's folder has no category folder above it, so there is nowhere to deduce a destination list from.[CR][CR]Movie folder:[CR]%s"
+msgstr ""
+
+msgctxt "#30022"
+msgid " (current folder)"
+msgstr ""
+
+msgctxt "#30023"
+msgid "The movie was moved and updated, but this artwork could not be matched in the library and still points to its old location:[CR][CR]%s"
+msgstr ""
+
+msgctxt "#30024"
+msgid "'%s' was moved and updated, but the automatic online refresh failed:[CR][CR]%s[CR][CR]Its artwork may not display correctly until a manual refresh succeeds."
+msgstr ""
+
+msgctxt "#30030"
+msgid "Scanning the library for broken artwork..."
+msgstr ""
+
+msgctxt "#30031"
+msgid "No broken artwork found. %d movies scanned, %d total artwork entries, %d recognized as local."
+msgstr ""
+
+msgctxt "#30032"
+msgid "%d repairable, %d with no replacement file found:"
+msgstr ""
+
+msgctxt "#30033"
+msgid "Fix these %d artwork(s) now?"
+msgstr ""
+
+msgctxt "#30034"
+msgid "%s (%s): no replacement file found in the movie's current folder"
+msgstr ""
+
+msgctxt "#30035"
+msgid "%d artwork(s) fixed"
+msgstr ""
+
+msgctxt "#30037"
+msgid "Sample of URLs not recognized as local:"
+msgstr ""
+
+msgctxt "#30038"
+msgid "No movie is missing its poster."
+msgstr ""
+
+msgctxt "#30039"
+msgid "%d movie(s) probably need an online refresh for their artwork to display correctly. This requires an internet connection and may take a while (one online lookup per movie). Proceed?"
+msgstr ""
+
+msgctxt "#30040"
+msgid "Refreshing movies online..."
+msgstr ""
+
+msgctxt "#30041"
+msgid "%d/%d: %s"
+msgstr ""
+
+msgctxt "#30042"
+msgid "%d refreshed successfully, %d failed:"
+msgstr ""
+
+msgctxt "#30043"
+msgid "%d movie(s) refreshed successfully"
+msgstr ""
+
+msgctxt "#30060"
+msgid "No MyVideosNNN.db file found in %s"
+msgstr ""
+
+msgctxt "#30061"
+msgid "Video database locked, giving up: %s"
+msgstr ""
+
+msgctxt "#30062"
+msgid "Movie not found in the database (idMovie=%s)"
+msgstr ""
+
+msgctxt "#30063"
+msgid "File not found in the database (idFile=%s)"
+msgstr ""
+
+msgctxt "#30064"
+msgid "Path not found in the database (idPath=%s)"
+msgstr ""
+
+msgctxt "#30065"
+msgid "The path in the database (%s%s) no longer matches the expected one (%s%s)"
+msgstr ""
+
+msgctxt "#30066"
+msgid "The destination folder does not exist: %s"
+msgstr ""
+
+msgctxt "#30067"
+msgid "A file already exists at the destination: %s"
+msgstr ""
+
+msgctxt "#30068"
+msgid "The move failed (rename refused by the server): %s -> %s"
 msgstr ""
