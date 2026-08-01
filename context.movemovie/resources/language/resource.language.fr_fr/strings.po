@@ -9,37 +9,9 @@ msgctxt "#30000"
 msgid "Move to..."
 msgstr "Déplacer vers..."
 
-msgctxt "#30001"
-msgid "Root folder"
-msgstr "Dossier racine"
-
-msgctxt "#30002"
-msgid "The folder that contains all your category subfolders, e.g. smb://NAS/Films/"
-msgstr "Le dossier qui contient tous vos sous-dossiers de catégorie, ex. smb://NAS/Films/"
-
-msgctxt "#30003"
-msgid "Category folders (separated by |)"
-msgstr "Dossiers de catégorie (séparés par |)"
-
-msgctxt "#30004"
-msgid "List of subfolder names under the root folder, separated by the | character, e.g. Action|Comedy|Drama"
-msgstr "Liste des noms de sous-dossiers sous le dossier racine, séparés par le caractère |, ex. Action|Comédie|Drame"
-
-msgctxt "#30005"
-msgid "General"
-msgstr "Général"
-
-msgctxt "#30006"
-msgid "Suggest a folder from the movie's genres"
-msgstr "Suggérer un dossier à partir des genres du film"
-
-msgctxt "#30007"
-msgid "Genre to folder mapping (Genre=Folder, separated by ;)"
-msgstr "Correspondance genre → dossier (Genre=Dossier, séparés par ;)"
-
-msgctxt "#30008"
-msgid "Ask for confirmation before moving"
-msgstr "Demander confirmation avant de déplacer"
+msgctxt "#30036"
+msgid "Repair artwork (whole library)..."
+msgstr "Réparer les jaquettes (toute la bibliothèque)..."
 
 msgctxt "#30009"
 msgid "Move '%s' to:"
@@ -62,29 +34,122 @@ msgid "Could not read this movie's info from the Kodi library"
 msgstr "Impossible de lire les informations de ce film depuis la bibliothèque Kodi"
 
 msgctxt "#30014"
-msgid "Error while moving the file(s)"
-msgstr "Erreur lors du déplacement du/des fichier(s)"
+msgid "Error while moving the file(s).[CR][CR]%s"
+msgstr "Erreur lors du déplacement du/des fichier(s).[CR][CR]%s"
 
 msgctxt "#30015"
-msgid "Error while updating the Kodi library"
-msgstr "Erreur lors de la mise à jour de la bibliothèque Kodi"
+msgid "Error while updating the Kodi library. The file(s) were moved on disk, but the library entry was NOT updated.[CR][CR]%s"
+msgstr "Erreur lors de la mise à jour de la bibliothèque Kodi. Le(s) fichier(s) ont été déplacés sur le disque, mais la fiche n'a PAS été mise à jour.[CR][CR]%s"
 
 msgctxt "#30016"
-msgid "File(s) moved, but the destination folder is not yet known to the library. The library entry was NOT updated — no automatic scan was started. Please scan that folder manually when you're ready."
-msgstr "Fichier(s) déplacé(s), mais ce dossier de destination est inconnu de la bibliothèque. La fiche n'a PAS été mise à jour — aucun scan automatique n'a été lancé. Faites un scan manuel de ce dossier quand vous le souhaitez."
-
-msgctxt "#30017"
-msgid "Suggested folder: %s"
-msgstr "Dossier suggéré : %s"
-
-msgctxt "#30018"
-msgid "Use suggestion"
-msgstr "Utiliser la suggestion"
-
-msgctxt "#30019"
-msgid "Choose another folder"
-msgstr "Choisir un autre dossier"
+msgid "File(s) moved, but this destination folder is not yet known to the library. The library entry was NOT updated — no automatic scan was started.[CR][CR]Destination folder:[CR]%s[CR][CR]Scan that folder manually (even once) so the direct update works next time."
+msgstr "Fichier(s) déplacé(s), mais ce dossier de destination est inconnu de la bibliothèque. La fiche n'a PAS été mise à jour — aucun scan automatique n'a été lancé.[CR][CR]Dossier de destination :[CR]%s[CR][CR]Scannez ce dossier manuellement (même une fois) pour que la mise à jour directe fonctionne la prochaine fois."
 
 msgctxt "#30020"
-msgid "No category folders are configured. Please set them in the addon settings."
-msgstr "Aucun dossier de catégorie n'est configuré. Configurez-les dans les paramètres de l'addon."
+msgid "No other subfolder found next to this movie's folder."
+msgstr "Aucun autre sous-dossier trouvé à côté du dossier de ce film."
+
+msgctxt "#30021"
+msgid "This movie's folder has no category folder above it, so there is nowhere to deduce a destination list from.[CR][CR]Movie folder:[CR]%s"
+msgstr "Le dossier de ce film n'a pas de dossier de catégorie au-dessus, impossible d'en déduire une liste de destinations.[CR][CR]Dossier du film :[CR]%s"
+
+msgctxt "#30022"
+msgid " (current folder)"
+msgstr " (dossier actuel)"
+
+msgctxt "#30023"
+msgid "The movie was moved and updated, but this artwork could not be matched in the library and still points to its old location:[CR][CR]%s"
+msgstr "Le film a été déplacé et mis à jour, mais cette jaquette/fanart n'a pas pu être retrouvée en bibliothèque et pointe encore vers son ancien emplacement :[CR][CR]%s"
+
+msgctxt "#30024"
+msgid "'%s' was moved and updated, but the automatic online refresh failed:[CR][CR]%s[CR][CR]Its artwork may not display correctly until a manual refresh succeeds."
+msgstr "« %s » a été déplacé et mis à jour, mais le rafraîchissement en ligne automatique a échoué :[CR][CR]%s[CR][CR]Sa jaquette risque de ne pas s'afficher correctement tant qu'un rafraîchissement manuel n'aura pas réussi."
+
+msgctxt "#30030"
+msgid "Scanning the library for broken artwork..."
+msgstr "Analyse de la bibliothèque à la recherche de jaquettes cassées..."
+
+msgctxt "#30031"
+msgid "No broken artwork found. %d movies scanned, %d total artwork entries, %d recognized as local."
+msgstr "Aucune jaquette/fanart cassée trouvée. %d films analysés, %d entrées d'artwork au total, %d reconnues comme locales."
+
+msgctxt "#30032"
+msgid "%d repairable, %d with no replacement file found:"
+msgstr "%d réparable(s), %d sans fichier de remplacement trouvé :"
+
+msgctxt "#30033"
+msgid "Fix these %d artwork(s) now?"
+msgstr "Corriger ces %d jaquette(s)/fanart(s) maintenant ?"
+
+msgctxt "#30034"
+msgid "%s (%s): no replacement file found in the movie's current folder"
+msgstr "%s (%s) : aucun fichier de remplacement trouvé dans le dossier actuel du film"
+
+msgctxt "#30035"
+msgid "%d artwork(s) fixed"
+msgstr "%d jaquette(s)/fanart(s) corrigée(s)"
+
+msgctxt "#30037"
+msgid "Sample of URLs not recognized as local:"
+msgstr "Échantillon d'URLs non reconnues comme locales :"
+
+msgctxt "#30038"
+msgid "No movie is missing its poster."
+msgstr "Aucun film n'a de jaquette manquante."
+
+msgctxt "#30039"
+msgid "%d movie(s) probably need an online refresh for their artwork to display correctly. This requires an internet connection and may take a while (one online lookup per movie). Proceed?"
+msgstr "%d film(s) ont probablement besoin d'un rafraîchissement en ligne pour que leur jaquette s'affiche correctement. Ça nécessite une connexion internet et peut prendre du temps (une recherche en ligne par film). Continuer ?"
+
+msgctxt "#30040"
+msgid "Refreshing movies online..."
+msgstr "Rafraîchissement des films en ligne..."
+
+msgctxt "#30041"
+msgid "%d/%d: %s"
+msgstr "%d/%d : %s"
+
+msgctxt "#30042"
+msgid "%d refreshed successfully, %d failed:"
+msgstr "%d rafraîchi(s) avec succès, %d en échec :"
+
+msgctxt "#30043"
+msgid "%d movie(s) refreshed successfully"
+msgstr "%d film(s) rafraîchi(s) avec succès"
+
+msgctxt "#30060"
+msgid "No MyVideosNNN.db file found in %s"
+msgstr "Aucun fichier MyVideosNNN.db trouvé dans %s"
+
+msgctxt "#30061"
+msgid "Video database locked, giving up: %s"
+msgstr "Base vidéo verrouillée, abandon : %s"
+
+msgctxt "#30062"
+msgid "Movie not found in the database (idMovie=%s)"
+msgstr "Film introuvable en base (idMovie=%s)"
+
+msgctxt "#30063"
+msgid "File not found in the database (idFile=%s)"
+msgstr "Fichier introuvable en base (idFile=%s)"
+
+msgctxt "#30064"
+msgid "Path not found in the database (idPath=%s)"
+msgstr "Chemin introuvable en base (idPath=%s)"
+
+msgctxt "#30065"
+msgid "The path in the database (%s%s) no longer matches the expected one (%s%s)"
+msgstr "Le chemin en base (%s%s) ne correspond plus à celui attendu (%s%s)"
+
+msgctxt "#30066"
+msgid "The destination folder does not exist: %s"
+msgstr "Le dossier de destination n'existe pas : %s"
+
+msgctxt "#30067"
+msgid "A file already exists at the destination: %s"
+msgstr "Un fichier existe déjà à la destination : %s"
+
+msgctxt "#30068"
+msgid "The move failed (rename refused by the server): %s -> %s"
+msgstr "Le déplacement a échoué (rename refusé par le serveur) : %s -> %s"
+

@@ -1,42 +1,59 @@
 # -*- coding: utf-8 -*-
-"""Mise à jour directe de la base vidéo Kodi (MyVideosNNN.db) pour refléter
-le nouveau chemin d'un film SANS déclencher de nouveau scraping.
+"""Direct update of the Kodi video database (MyVideosNNN.db) to reflect a
+movie's new path WITHOUT triggering a new scrape.
 
-Il n'existe aucune méthode JSON-RPC officielle pour changer le chemin d'un
-film (VideoLibrary.SetMovieDetails n'a pas de paramètre 'file') : c'est
-l'approche documentée par le wiki Kodi lui-même ("HOW-TO:Update SQL
-databases when files move") et utilisée par des addons connus comme
-Database Cleaner. Cette approche modifie directement les tables 'path' et
-'files', jointes par idPath, et 'art' pour les jaquettes/fanarts locaux.
+There is no official JSON-RPC method to change a movie's file path
+(VideoLibrary.SetMovieDetails has no 'file' parameter): this is the
+approach documented by the Kodi wiki itself ("HOW-TO:Update SQL databases
+when files move") and used by well-known addons like Database Cleaner. It
+directly modifies the 'path' and 'files' tables (joined by idPath), and
+'art' for local artwork.
 
-ATTENTION : cette écriture directe est backupée nulle part par ce script.
-Faites une sauvegarde de votre base avant la première utilisation (voir
-README). En cas de verrou SQLite (Kodi qui écrit en même temps), quelques
-tentatives sont faites avant d'abandonner proprement.
+WARNING: this direct write is not backed up anywhere by this script. Back
+up your database before first use (see README). On a SQLite lock (Kodi
+writing at the same time), a few retries are attempted before giving up
+cleanly.
 """
 
 import glob
+import json
 import os
 import re
 import sqlite3
 import time
+from urllib.parse import quote, unquote, urlparse
 
+import xbmc
 import xbmcvfs
 
 
 class VideoDbError(Exception):
-    pass
+    """`code` is a stable identifier the caller maps to a localized string
+    (see resources/lib/errors.py); `params` holds the values to format it
+    with."""
+
+    def __init__(self, code, *params):
+        super().__init__(code, *params)
+        self.code = code
+        self.params = params
+
+    def __str__(self):
+        return ' '.join([self.code] + [str(p) for p in self.params])
 
 
 class PathNotLibraryKnown(VideoDbError):
-    """Le dossier de destination n'a pas encore de ligne dans la table 'path'."""
+    """The destination folder has no row yet in the 'path' table."""
+
+    def __init__(self, path):
+        Exception.__init__(self, path)
+        self.path = path
 
 
 def _db_path():
     local_dir = xbmcvfs.translatePath('special://database/')
     candidates = glob.glob(os.path.join(local_dir, 'MyVideos*.db'))
     if not candidates:
-        raise VideoDbError('Aucun fichier MyVideosNNN.db trouvé dans %s' % local_dir)
+        raise VideoDbError('db_not_found', local_dir)
 
     def version(path):
         m = re.search(r'MyVideos(\d+)\.db$', path)
@@ -55,60 +72,442 @@ def _connect(retries=5, delay=0.5):
         except sqlite3.OperationalError as e:
             last_err = e
             time.sleep(delay)
-    raise VideoDbError('Base vidéo verrouillée, abandon : %s' % last_err)
+    raise VideoDbError('db_locked', str(last_err))
 
 
 def get_movie_file_info(dbid):
-    """Renvoie (idFile, idPath, current_dir, filename) pour ce dbid, ou lève VideoDbError."""
+    """Returns (idFile, idPath, current_dir, filename) for this dbid, or raises VideoDbError."""
     conn = _connect()
     try:
         cur = conn.cursor()
         cur.execute('SELECT idFile FROM movie WHERE idMovie = ?', (dbid,))
         row = cur.fetchone()
         if not row:
-            raise VideoDbError('Film introuvable en base (idMovie=%s)' % dbid)
+            raise VideoDbError('movie_not_found', dbid)
         id_file = row[0]
 
         cur.execute('SELECT idPath, strFilename FROM files WHERE idFile = ?', (id_file,))
         row = cur.fetchone()
         if not row:
-            raise VideoDbError('Fichier introuvable en base (idFile=%s)' % id_file)
+            raise VideoDbError('file_row_not_found', id_file)
         id_path, filename = row
 
         cur.execute('SELECT strPath FROM path WHERE idPath = ?', (id_path,))
         row = cur.fetchone()
         if not row:
-            raise VideoDbError('Chemin introuvable en base (idPath=%s)' % id_path)
+            raise VideoDbError('path_row_not_found', id_path)
 
         return id_file, id_path, row[0], filename
     finally:
         conn.close()
 
 
-def _find_path_id(cur, directory):
-    cur.execute('SELECT idPath FROM path WHERE strPath = ?', (directory,))
+def get_texture_cache_info(url):
+    """Returns the raw Kodi texture cache dict (Textures13.db, via JSON-RPC
+    Textures.GetTextures) for `url`, or None if there's no entry."""
+    request = {
+        'jsonrpc': '2.0', 'id': 1,
+        'method': 'Textures.GetTextures',
+        'params': {
+            'filter': {'field': 'url', 'operator': 'is', 'value': url},
+            'properties': ['url', 'cachedurl', 'lasthashcheck', 'imagehash'],
+        },
+    }
+    response = json.loads(xbmc.executeJSONRPC(json.dumps(request)))
+    textures = response.get('result', {}).get('textures', [])
+    return textures[0] if textures else None
+
+
+def _find_path_id(cur, current_id_path, new_dir):
+    """Looks up the idPath of the destination folder `new_dir`, by finding
+    it as a SIBLING of the movie's current folder (same `idParentPath` as
+    `current_id_path`) in the 'path' table, by folder name only — never by
+    comparing full paths.
+
+    Kodi can register the same SMB share under several host representations
+    (hostname vs IP:port) depending on when it was scanned; comparing full
+    paths would also risk matching an orphaned duplicate of the same folder
+    under a different representation, pointing the movie at that orphaned
+    row (losing its recognition as a library movie). Looking only among the
+    SIBLINGS of the current folder (same idParentPath, already consistent
+    since it's managed by Kodi itself) avoids that risk."""
+    cur.execute('SELECT idParentPath FROM path WHERE idPath = ?', (current_id_path,))
     row = cur.fetchone()
-    return row[0] if row else None
+    if not row or row[0] is None:
+        return None
+    parent_id = row[0]
+
+    segments = [s for s in urlparse(new_dir).path.split('/') if s]
+    if not segments:
+        return None
+    target_name = segments[-1].lower()
+
+    cur.execute('SELECT idPath, strPath FROM path WHERE idParentPath = ?', (parent_id,))
+    for candidate_id, str_path in cur.fetchall():
+        candidate_segments = [s for s in urlparse(str_path).path.split('/') if s]
+        if candidate_segments and candidate_segments[-1].lower() == target_name:
+            return candidate_id
+    return None
+
+
+_IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.tbn', '.gif')
+_LOCAL_SCHEMES = ('smb://', 'nfs://', 'afp://', 'file://')
+
+
+def _decode_art_url(url):
+    """Returns the decoded path referenced by an `art.url` value, whether
+    it's the `image://<encoded path>/` format (used by Kodi for almost
+    everything, even a local file) or a raw path."""
+    if url.startswith('image://'):
+        inner = url[len('image://'):]
+        if inner.endswith('/'):
+            inner = inner[:-1]
+        return unquote(inner)
+    return url
+
+
+def _rewrap_art_url(old_url, new_path):
+    """Rebuilds an `art.url` value pointing to `new_path`, in the same
+    format (encoded `image://` or raw path) as `old_url`."""
+    if old_url.startswith('image://'):
+        wrapped = 'image://' + quote(new_path, safe='')
+        return wrapped + '/' if old_url.endswith('/') else wrapped
+    return new_path
+
+
+def _split_special_prefix(decoded):
+    """Splits off any Kodi special prefix (e.g. 'video@', which tells Kodi
+    "extract a thumbnail from this video file" instead of "load this file as
+    an image") from the real path that follows. Returns (prefix, real_path)
+    — prefix is '' if there isn't one.
+
+    Important distinction from a credential in an SMB URL
+    (smb://user:pass@host/...): there, the '@' appears AFTER the scheme
+    (which already contains '://'), whereas a Kodi special prefix appears
+    BEFORE any scheme."""
+    if '@' in decoded:
+        maybe_prefix, rest = decoded.split('@', 1)
+        if '://' not in maybe_prefix and rest:
+            return maybe_prefix + '@', rest
+    return '', decoded
+
+
+def _is_local_path(path):
+    """True if `path` looks like a local/network file path (smb://, nfs://,
+    drive letter, absolute path...) rather than a remote web URL
+    (http(s)://, online scraper) — a remote artwork entry is never
+    'repaired', only local files whose reference a move may have broken."""
+    return path.startswith(_LOCAL_SCHEMES) or path.startswith('/') or (len(path) > 1 and path[1] == ':')
+
+
+def _rewrite_art_url(url, path_map):
+    """Returns (new_url, matched_old_path) if `url` references a moved file
+    (present in `path_map`), otherwise (None, None).
+
+    The comparison is done by FILENAME only (last path segment), not full
+    path: the 'art' table can record a local artwork entry under an SMB host
+    representation different from the one used for the video file itself.
+    Since the 'art' entries handled here are already filtered to this one
+    movie (`media_id = dbid`), a filename match among the moved batch's
+    files is reliable and won't confuse one file with another.
+
+    IMPORTANT: a 'thumb' can be stored in the `video@<path>` format (asks
+    Kodi to extract a thumbnail from the video, rather than loading `<path>`
+    as an image — which would fail since it's a video file). This prefix is
+    preserved when rebuilding the URL."""
+    if url in path_map:
+        return path_map[url], url
+
+    basename_map = {old.rsplit('/', 1)[-1]: (old, new) for old, new in path_map.items()}
+
+    decoded = _decode_art_url(url)
+    prefix, _real_path = _split_special_prefix(decoded)
+    basename = decoded.rsplit('/', 1)[-1]
+    if basename in basename_map:
+        old_path, new_path = basename_map[basename]
+        return _rewrap_art_url(url, prefix + new_path), old_path
+
+    return None, None
+
+
+def _get_all_movies():
+    """Returns [(idMovie, title, current_file_path), ...] for every movie in
+    the library, via JSON-RPC rather than a direct SQL read of the generic
+    c00..c23 columns of the 'movie' table (whose exact mapping depends on
+    the Kodi schema version) — safer and more future-proof."""
+    request = {
+        'jsonrpc': '2.0', 'id': 1,
+        'method': 'VideoLibrary.GetMovies',
+        # Explicit limits: never rely on the JSON-RPC's default pagination
+        # to be sure the whole library is covered.
+        'params': {'properties': ['file'], 'limits': {'start': 0, 'end': 100000}},
+    }
+    response = json.loads(xbmc.executeJSONRPC(json.dumps(request)))
+    movies = response.get('result', {}).get('movies', [])
+    return [(m['movieid'], m.get('label', ''), m['file']) for m in movies]
+
+
+def find_broken_local_art():
+    """Scans every movie in the library and finds local 'art' entries
+    (poster/fanart/etc.) whose referenced file no longer exists — typically
+    when an associated file (poster/fanart) couldn't be moved along with the
+    video.
+
+    Modifies NOTHING. Returns a dict:
+    {
+        'movies_scanned': int,      # number of movies seen via JSON-RPC
+        'total_art_rows': int,      # all 'art' entries (local + remote)
+        'local_art_checked': int,   # local 'art' entries examined (remote excluded)
+        'skipped_samples': [str, ...],  # sample of URLs classified as "not local"
+        'broken': [ {'movie_title', 'art_id', 'art_type', 'old_url',
+                     'candidate_path'}, ... ],
+    }
+    `candidate_path` is None if no file with the same name was found in the
+    movie's current folder (needs manual handling). The counters and sample
+    let you check what the scan actually saw (instead of wrongly assuming
+    everything is fine if the local/remote detection doesn't recognize the
+    real URL format)."""
+    conn = _connect()
+    try:
+        cur = conn.cursor()
+        movies_scanned = 0
+        total_art_rows = 0
+        local_art_checked = 0
+        skipped_samples = []
+        broken = []
+        for movie_id, title, current_file in _get_all_movies():
+            movies_scanned += 1
+            current_dir = current_file[:current_file.rfind('/') + 1]
+
+            cur.execute(
+                "SELECT art_id, type, url FROM art WHERE media_id = ? AND media_type = 'movie'",
+                (movie_id,)
+            )
+            for art_id, art_type, url in cur.fetchall():
+                total_art_rows += 1
+                decoded = _decode_art_url(url)
+                _prefix, real_path = _split_special_prefix(decoded)
+                if not _is_local_path(real_path):
+                    if len(skipped_samples) < 10:
+                        skipped_samples.append(url)
+                    continue  # remote artwork (online scraper), not concerned
+
+                local_art_checked += 1
+                if xbmcvfs.exists(real_path):
+                    continue  # file is still there, nothing to do
+
+                basename = real_path.rsplit('/', 1)[-1]
+                candidate = None
+                _dirs, files = xbmcvfs.listdir(current_dir)
+                if basename in files:
+                    candidate = current_dir + basename
+
+                broken.append({
+                    'movie_title': title,
+                    'art_id': art_id,
+                    'art_type': art_type,
+                    'old_url': url,
+                    'candidate_path': candidate,
+                })
+
+        xbmc.log(
+            ('[context.movemovie] repair scan: %d film(s), %d entree(s) art au total, '
+             '%d locale(s) examinee(s), %d cassee(s)')
+            % (movies_scanned, total_art_rows, local_art_checked, len(broken)), xbmc.LOGINFO)
+        for sample in skipped_samples:
+            xbmc.log('[context.movemovie] repair scan: url non reconnue comme locale : %s' % sample,
+                      xbmc.LOGINFO)
+
+        return {
+            'movies_scanned': movies_scanned,
+            'total_art_rows': total_art_rows,
+            'local_art_checked': local_art_checked,
+            'skipped_samples': skipped_samples,
+            'broken': broken,
+        }
+    finally:
+        conn.close()
+
+
+def apply_art_repair(fixes):
+    """Applies the repairs computed by find_broken_local_art() that have a
+    `candidate_path` set (silently ignores the others). Returns the number
+    of rows actually fixed.
+
+    Preserves any Kodi special prefix (e.g. 'video@', see
+    _split_special_prefix) present in the original URL — losing it would
+    turn a valid 'thumb' into a broken reference."""
+    applicable = [f for f in fixes if f['candidate_path']]
+    if not applicable:
+        return 0
+
+    conn = _connect()
+    try:
+        cur = conn.cursor()
+        cur.execute('BEGIN IMMEDIATE')
+        for f in applicable:
+            prefix, _real = _split_special_prefix(_decode_art_url(f['old_url']))
+            new_url = _rewrap_art_url(f['old_url'], prefix + f['candidate_path'])
+            cur.execute('UPDATE art SET url = ? WHERE art_id = ?', (new_url, f['art_id']))
+        conn.commit()
+        return len(applicable)
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+_VIDEO_EXTENSIONS = ('.mkv', '.mp4', '.avi', '.mov', '.m4v', '.ts', '.wmv', '.mpg', '.mpeg', '.webm')
+
+
+def find_local_video_thumbs():
+    """Returns [(idMovie, title, art_id, raw_url), ...] for 'thumb' entries
+    that reference the LOCAL video file itself directly (thumbnail
+    extraction from the video, prefixed `video@...` or not).
+
+    This kind of 'thumb' always takes priority over an otherwise valid
+    'poster' when displaying, but the extraction itself isn't always
+    successfully cached by Kodi — in that case Kodi shows neither the
+    thumbnail (never cached) nor falls back to the poster. Removing them
+    (see delete_local_video_thumbs) removes that ambiguity.
+
+    Pure diagnostic, modifies nothing."""
+    conn = _connect()
+    try:
+        cur = conn.cursor()
+        results = []
+        for movie_id, title, _current_file in _get_all_movies():
+            cur.execute(
+                "SELECT art_id, url FROM art WHERE media_id = ? AND media_type = 'movie' AND type = 'thumb'",
+                (movie_id,)
+            )
+            for art_id, url in cur.fetchall():
+                decoded = _decode_art_url(url)
+                _prefix, real_path = _split_special_prefix(decoded)
+                if _is_local_path(real_path) and real_path.lower().endswith(_VIDEO_EXTENSIONS):
+                    results.append((movie_id, title, art_id, url))
+        return results
+    finally:
+        conn.close()
+
+
+def delete_local_video_thumbs(entries):
+    """Deletes the 'art' rows returned by find_local_video_thumbs().
+    Returns the number of rows deleted."""
+    if not entries:
+        return 0
+    conn = _connect()
+    try:
+        cur = conn.cursor()
+        cur.execute('BEGIN IMMEDIATE')
+        for _movie_id, _title, art_id, _url in entries:
+            cur.execute('DELETE FROM art WHERE art_id = ?', (art_id,))
+        conn.commit()
+        return len(entries)
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def find_movies_missing_poster():
+    """Returns [(idMovie, title), ...] for movies that have NO 'poster' row
+    at all in the 'art' table — not a broken reference, a complete absence.
+    Pure diagnostic, modifies nothing.
+
+    This typically happens when Kodi silently re-adds a movie (new idMovie):
+    the new entry picks up title/plot/cast from the local NFO (fast, no
+    network) but not the poster, which requires an online lookup — hence
+    "everything except the poster" until an explicit refresh."""
+    conn = _connect()
+    try:
+        cur = conn.cursor()
+        results = []
+        for movie_id, title, _current_file in _get_all_movies():
+            cur.execute(
+                "SELECT 1 FROM art WHERE media_id = ? AND media_type = 'movie' AND type = 'poster' LIMIT 1",
+                (movie_id,)
+            )
+            if cur.fetchone() is None:
+                results.append((movie_id, title))
+        return results
+    finally:
+        conn.close()
+
+
+def find_movies_needing_refresh():
+    """Returns [(idMovie, title), ...] (deduplicated) for movies that
+    probably need an online refresh for their poster to display correctly:
+    - those with NO 'poster' row at all (see find_movies_missing_poster);
+    - those whose local 'thumb' (video extraction) has NEVER been cached by
+      Kodi (Textures13.db): this 'thumb' takes priority over an otherwise
+      valid 'poster', so as long as it isn't cached, Kodi displays neither.
+      Only a genuine online refresh (RefreshMovie) reliably fixes this case.
+
+    Pure diagnostic, modifies nothing."""
+    missing_poster = find_movies_missing_poster()
+    seen_ids = {movie_id for movie_id, _title in missing_poster}
+
+    uncached_thumb_movies = []
+    for movie_id, title, _art_id, url in find_local_video_thumbs():
+        if movie_id in seen_ids:
+            continue
+        if get_texture_cache_info(url) is None:
+            uncached_thumb_movies.append((movie_id, title))
+            seen_ids.add(movie_id)
+
+    return missing_poster + uncached_thumb_movies
+
+
+def refresh_movies(movie_ids, progress_callback=None):
+    """Triggers an online refresh (JSON-RPC VideoLibrary.RefreshMovie, the
+    equivalent of "Refresh" in the UI) for each idMovie in `movie_ids`.
+    Requires an internet connection and can take a while (one network call
+    per movie).
+
+    `progress_callback(index, total, title)`, if given, is called before
+    each movie so the caller can show progress / offer cancellation.
+
+    Returns (success_count, [(title, error_message), ...])."""
+    successes = 0
+    failures = []
+    total = len(movie_ids)
+    for index, (movie_id, title) in enumerate(movie_ids):
+        if progress_callback is not None and progress_callback(index, total, title):
+            break  # caller requested cancellation
+
+        request = {
+            'jsonrpc': '2.0', 'id': 1,
+            'method': 'VideoLibrary.RefreshMovie',
+            'params': {'movieid': movie_id, 'ignorenfo': False},
+        }
+        response = json.loads(xbmc.executeJSONRPC(json.dumps(request)))
+        if 'error' in response:
+            failures.append((title, response['error'].get('message', 'erreur inconnue')))
+        else:
+            successes += 1
+    return successes, failures
 
 
 def update_movie_path(dbid, old_dir, old_filename, new_dir, new_filename, art_path_map):
-    """Répercute en base le déplacement de old_dir vers new_dir pour ce film,
-    et un éventuel renommage (old_filename -> new_filename, quand le nom a dû
-    être incrémenté pour éviter un conflit à la destination).
+    """Applies the move from old_dir to new_dir to the database for this
+    movie, along with any rename (old_filename -> new_filename, when the
+    name had to be incremented to avoid a conflict at the destination).
 
-    art_path_map associe le chemin complet AVANT déplacement de chaque
-    fichier du lot (vidéo + .nfo + poster + fanart...) à son chemin complet
-    APRÈS déplacement ; il sert à corriger les 'art.url' qui pointent vers un
-    fichier local exactement (comparaison exacte, pas de préfixe), pour ne
-    jamais toucher aux références image://, thumb:// issues du cache Kodi.
+    art_path_map maps each file of the batch (video + .nfo + poster +
+    fanart...)'s full path BEFORE the move to its full path AFTER the move;
+    it's used to fix 'art.url' entries that point to a local file exactly
+    (exact comparison, no prefix), so that image://, thumb:// references
+    coming from Kodi's own cache are never touched.
 
-    Ne fonctionne que si new_dir a déjà une ligne dans la table 'path'
-    (c-à-d que Kodi a déjà scanné ce dossier au moins une fois, même vide,
-    car c'est un sous-dossier de la source vidéo déjà configurée). Si ce
-    n'est pas le cas, lève PathNotLibraryKnown plutôt que de créer une ligne
-    à l'aveugle : les colonnes annexes de 'path' (parent, contenu, scraper)
-    sont gérées par Kodi et une ligne mal formée pourrait perturber le scan
-    suivant.
+    Only works if new_dir already has a row in the 'path' table (i.e. Kodi
+    has already scanned that folder at least once, even empty, since it's a
+    subfolder of the already-configured video source). If not, raises
+    PathNotLibraryKnown rather than blindly creating a row: 'path''s other
+    columns (parent, content, scraper) are managed by Kodi and a malformed
+    row could disrupt the next scan.
     """
     conn = _connect()
     try:
@@ -117,13 +516,10 @@ def update_movie_path(dbid, old_dir, old_filename, new_dir, new_filename, art_pa
 
         id_file, id_path, current_dir, current_filename = get_movie_file_info(dbid)
         if current_dir != old_dir or current_filename != old_filename:
-            # Le film a changé de chemin entre-temps (autre déplacement, scan...).
-            raise VideoDbError(
-                'Le chemin en base (%s%s) ne correspond plus à celui attendu (%s%s)'
-                % (current_dir, current_filename, old_dir, old_filename)
-            )
+            # The movie's path changed in the meantime (another move, a scan...).
+            raise VideoDbError('path_mismatch', current_dir, current_filename, old_dir, old_filename)
 
-        new_id_path = _find_path_id(cur, new_dir)
+        new_id_path = _find_path_id(cur, id_path, new_dir)
         if new_id_path is None:
             raise PathNotLibraryKnown(new_dir)
 
@@ -136,11 +532,25 @@ def update_movie_path(dbid, old_dir, old_filename, new_dir, new_filename, art_pa
             "SELECT art_id, url FROM art WHERE media_id = ? AND media_type = 'movie'",
             (dbid,)
         )
+        matched_old_paths = set()
         for art_id, url in cur.fetchall():
-            if url in art_path_map:
-                cur.execute('UPDATE art SET url = ? WHERE art_id = ?', (art_path_map[url], art_id))
+            new_url, matched_old = _rewrite_art_url(url, art_path_map)
+            if new_url is not None:
+                cur.execute('UPDATE art SET url = ? WHERE art_id = ?', (new_url, art_id))
+                matched_old_paths.add(matched_old)
+
+        # Image files in the moved batch (poster/fanart...) for which no
+        # 'art' row could be fixed: the movie's entry will still point to
+        # the old location for these specific images, without the overall
+        # update (considered successful) reporting it otherwise. The caller
+        # informs the user with source/destination.
+        unmatched_art = [
+            (old, new) for old, new in art_path_map.items()
+            if old.lower().endswith(_IMAGE_EXTENSIONS) and old not in matched_old_paths
+        ]
 
         conn.commit()
+        return unmatched_art
     except Exception:
         conn.rollback()
         raise
