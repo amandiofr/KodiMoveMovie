@@ -1,5 +1,7 @@
 # KodiMoveMovie
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/amandiofr)
+
 Dépôt de développement de **context.movemovie**, un addon Kodi qui ajoute une action « Déplacer vers... » dans le menu contextuel d'un film, pour le ranger dans un autre sous-dossier de catégorie (ex. `A voir/` → `Science-Fiction/`) sans perdre les métadonnées déjà scrapées par Kodi (jaquette, résumé, casting, réalisateur, genres, note, statut vu/non vu).
 
 ## Installation
