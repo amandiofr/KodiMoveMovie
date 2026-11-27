@@ -2,15 +2,52 @@
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/amandiofr)
 
-Dépôt de développement de **context.movemovie**, un addon Kodi qui ajoute une action « Déplacer vers... » dans le menu contextuel d'un film, pour le ranger dans un autre sous-dossier de catégorie (ex. `A voir/` → `Science-Fiction/`) sans perdre les métadonnées déjà scrapées par Kodi (jaquette, résumé, casting, réalisateur, genres, note, statut vu/non vu).
+Un add-on pour Kodi qui range un film dans un autre dossier (par exemple de `A voir` vers `Science-Fiction`)
+sans perdre sa fiche : jaquette, résumé, acteurs, note, vu / pas vu.
+
+Il est fait pour une bibliothèque rangée en sous-dossiers par catégorie, par exemple sur un NAS :
+
+```
+Films/
+ ├── A voir/
+ ├── Action/
+ ├── Comédie/
+ └── Science-Fiction/
+```
+
+## Avant la première utilisation
+
+L'add-on modifie directement la base de données de Kodi. Par prudence, **faites-en une copie** avant de commencer :
+fermez Kodi, puis copiez le fichier `MyVideos…db` du dossier `userdata/Database/` de Kodi dans un endroit sûr.
+Essayez ensuite sur un film auquel vous ne tenez pas trop.
 
 ## Installation
 
-Télécharger `context.movemovie.zip` depuis la page [Releases](https://github.com/amandiofr/KodiMoveMovie/releases/latest), puis dans Kodi : *Paramètres → Extensions → Installer depuis un fichier zip*.
+1. Téléchargez `context.movemovie.zip` : [cliquez ici](https://github.com/amandiofr/KodiMoveMovie/releases/latest/download/context.movemovie.zip).
+2. Amenez le fichier sur l'appareil Kodi : téléchargement direct depuis un navigateur sur l'appareil, ou copie dans
+   un dossier du NAS que Kodi voit déjà.
+3. Dans Kodi : **Paramètres > Extensions > Installer depuis un fichier zip**, puis choisissez le fichier.
 
-Documentation complète (fonctionnement, configuration, limitations connues) : [context.movemovie/README.md](context.movemovie/README.md).
+Il n'y a rien à régler ensuite.
 
-## Développement
+## Utilisation
 
-- `build_zip.py` reconstruit `context.movemovie.zip` à partir du dossier `context.movemovie/` (chemins internes en `/`, sans `__pycache__`).
-- `test_videodb.py` est un bac à sable de tests pour `resources/lib/videodb.py`, hors environnement Kodi réel (stubs `xbmc`/`xbmcvfs`).
+Sur un film de la bibliothèque : appui long (ou OK long) → **Déplacer vers...** → choisissez le dossier → confirmez.
+
+Le film et ses fichiers associés (jaquette, sous-titres…) sont déplacés, et sa fiche suit. C'est presque instantané,
+même pour un gros fichier.
+
+## Bon à savoir
+
+- Le dossier de destination doit déjà exister, et avoir été scanné une fois par Kodi (même vide). Sinon le film est
+  bien déplacé, mais il faudra relancer un scan de ce dossier pour le retrouver.
+- **Déplacer vers...** n'apparaît que sur les films déjà dans la bibliothèque Kodi, pas sur les séries.
+- Le film doit être dans un sous-dossier de catégorie, pas directement à la racine.
+- Après le déplacement, la fiche est rafraîchie en ligne pour que la jaquette s'affiche bien : il faut une
+  connexion internet. Si ça échoue, un message le dit, et le film est quand même déplacé.
+- En cas de problème avec le NAS, l'add-on ne copie jamais le fichier à la place : il remet tout en place et
+  affiche l'erreur.
+
+## Pour les développeurs
+
+Fonctionnement détaillé et outils : [cliquez ici](docs/TECHNICAL.md).
