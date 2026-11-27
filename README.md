@@ -48,6 +48,11 @@ même pour un gros fichier.
 - En cas de problème avec le NAS, l'add-on ne copie jamais le fichier à la place : il remet tout en place et
   affiche l'erreur.
 
+## Licence
+
+GNU GPL v3 : vous pouvez utiliser, modifier et partager librement ce logiciel, à condition que ce que vous
+partagez reste libre et ouvert, sous la même licence. Texte complet : [cliquez ici](LICENSE).
+
 ## Pour les développeurs
 
 Fonctionnement détaillé et outils : [cliquez ici](docs/TECHNICAL.md).
