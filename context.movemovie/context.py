@@ -6,6 +6,7 @@ kodi.context.item extension in addon.xml).
 """
 
 import os
+import sqlite3
 import sys
 from urllib.parse import urlparse, urlunparse
 
@@ -103,7 +104,15 @@ def main():
     if not DIALOG.yesno(heading=title, message=_(30010, title, chosen_folder)):
         return
 
-    related_files = mover.find_related_files(current_path)
+    try:
+        other_movie_filenames = videodb.get_other_movie_filenames(dbid)
+    except (videodb.VideoDbError, sqlite3.Error) as e:
+        # Not blocking: the file names alone are then used to tell the other
+        # movies apart.
+        xbmc.log('[context.movemovie] autres films du dossier non lus en base : %s' % e, xbmc.LOGWARNING)
+        other_movie_filenames = ()
+
+    related_files = mover.find_related_files(current_path, other_movie_filenames)
 
     try:
         new_paths = mover.move_files(related_files, dest_dir)

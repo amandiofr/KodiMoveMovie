@@ -14,5 +14,7 @@ correction des jaquettes, rafraîchissement en ligne, cas de repli, limitations)
   `/`, sans `__pycache__`).
 - `test_videodb.py` est un bac à sable de tests pour `resources/lib/videodb.py`, hors environnement Kodi réel
   (stubs `xbmc`/`xbmcvfs`).
+- `test_mover.py` vérifie quels fichiers suivent un film et que la base correspond aux fichiers réellement déplacés,
+  hors Kodi, sur un dossier temporaire et une petite base SQLite : `python3 test_mover.py`.
 - `repair.py` (dans l'add-on) corrige en une fois les jaquettes de toute la bibliothèque. Il n'est pas exposé dans
   le menu contextuel ; pour le réactiver, décommenter son `<item>` dans `addon.xml`.

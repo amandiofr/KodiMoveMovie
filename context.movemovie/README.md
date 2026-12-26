@@ -23,11 +23,19 @@ Kodi ne propose **aucune API officielle** pour changer le chemin d'un film sans 
 
 Cet addon utilise donc l'approche recommandée par le wiki Kodi ("HOW-TO:Update SQL databases when files move") et par des addons connus comme *Database Cleaner* : il modifie **directement** les tables `path`/`files`/`art` de la base `MyVideosNNN.db` après avoir déplacé le fichier sur le disque via les API `xbmcvfs` (compatibles SMB).
 
-1. Le fichier vidéo + tous les fichiers du même nom (`.nfo`, `-poster.jpg`, `-fanart.jpg`, etc.) sont **déplacés** (`xbmcvfs.rename`, pas une copie) vers le dossier de destination. Source et destination étant sur le même partage SMB, c'est une opération de métadonnées côté serveur NAS — quasi instantané, même pour un fichier de plusieurs Go, contrairement à une copie qui ferait transiter toutes les données sur le réseau. Si un nom identique existe déjà à destination, le nom est incrémenté (`Film (1).mkv`, etc.) pour tout le lot plutôt que d'échouer.
+1. Le fichier vidéo + les fichiers qui lui appartiennent (`.nfo`, `.srt`, `-poster.jpg`, `-fanart.jpg`, `-trailer.mkv`, etc. — voir [Quels fichiers suivent le film](#quels-fichiers-suivent-le-film)) sont **déplacés** (`xbmcvfs.rename`, pas une copie) vers le dossier de destination. Source et destination étant sur le même partage SMB, c'est une opération de métadonnées côté serveur NAS — quasi instantané, même pour un fichier de plusieurs Go, contrairement à une copie qui ferait transiter toutes les données sur le réseau. Si un nom identique existe déjà à destination, le nom est incrémenté (`Film (1).mkv`, etc.) pour tout le lot plutôt que d'échouer.
 2. La base Kodi est mise à jour pour pointer vers le nouveau chemin (et le nouveau nom si incrémenté), **sans toucher au reste des métadonnées** (donc le casting est bien conservé, contrairement à un scénario "supprimer puis réimporter"). Les jaquettes/fanarts locaux sont également corrigés : Kodi stocke la quasi-totalité des entrées d'artwork au format `image://<chemin encodé>/`, y compris pour un fichier local — l'addon décode systématiquement ce format avant de comparer, sans quoi la jaquette/fanart continuerait de pointer vers l'ancien emplacement (supprimé) après déplacement, sans qu'aucune erreur ne soit visible.
 3. Le film est ensuite **rafraîchi en ligne automatiquement** (équivalent d'"Actualiser", nécessite une connexion internet) : c'est la seule méthode qui garantisse à coup sûr un affichage correct de la jaquette après une mise à jour directe en base. Si ce rafraîchissement échoue (pas de connexion, film introuvable en ligne...), un message vous l'indique — le déplacement et la mise à jour de la fiche restent acquis, seule la jaquette peut alors nécessiter un rafraîchissement manuel ultérieur.
 
 **Si `rename()` échoue** (serveur/partage qui refuse l'opération), l'addon **n'essaie jamais de copier** à la place — il annule ce qui a déjà été déplacé dans le même lot (remise en place automatique) et vous indique l'erreur exacte renvoyée par le serveur.
+
+### Quels fichiers suivent le film
+
+Pour `Alien.mkv`, les fichiers du même dossier dont le nom commence par `Alien.` ou `Alien-` sont examinés :
+
+- **Suivent** : sous-titres, `.nfo`, images (`Alien.fr.srt`, `Alien-poster.jpg`...), bandes-annonces et bonus (`Alien-trailer.mkv`, `-sample`, `-featurette`, `-interview`, `-deleted`, `-behindthescenes`), et parties (`Alien-cd2.mkv`, `-part2`, `-disc2`...).
+- **Restent** : toute autre vidéo (`Alien-3.mkv`, `Alien.Resurrection.mkv`) et tout ce qui porte son nom (`Alien-3.srt`, `Alien-3-poster.jpg`, `Alien-3-trailer.mkv`).
+- **Restent aussi** les vidéos qui ont leur propre fiche dans la bibliothèque, même nommées comme une partie (`Dune-part2.mkv` à côté de `Dune.mkv`) : seule la fiche du film choisi est mise à jour, la leur garderait l'ancien chemin.
 
 ### Cas de repli — aucun scan automatique
 

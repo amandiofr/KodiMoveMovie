@@ -102,6 +102,31 @@ def get_movie_file_info(dbid):
         conn.close()
 
 
+def get_other_movie_filenames(dbid):
+    """Returns the set of filenames, in the folder of this movie, that belong
+    to OTHER movies of the library. They have their own entry, which a move of
+    this movie doesn't update: their files must stay where they are."""
+    id_file, id_path, _current_dir, _filename = get_movie_file_info(dbid)
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            'SELECT files.strFilename FROM movie JOIN files ON files.idFile = movie.idFile '
+            'WHERE files.idPath = ? AND files.idFile != ?', (id_path, id_file)).fetchall()
+    finally:
+        conn.close()
+
+    filenames = set()
+    for (name,) in rows:
+        if name.startswith('stack://'):
+            # Movie in several parts: "stack://<path 1> , <path 2>", with the
+            # commas of the paths themselves doubled.
+            parts = name[len('stack://'):].split(' , ')
+            filenames.update(part.rsplit('/', 1)[-1].replace(',,', ',') for part in parts)
+        else:
+            filenames.add(name)
+    return filenames
+
+
 def get_texture_cache_info(url):
     """Returns the raw Kodi texture cache dict (Textures13.db, via JSON-RPC
     Textures.GetTextures) for `url`, or None if there's no entry."""

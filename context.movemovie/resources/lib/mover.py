@@ -13,7 +13,23 @@ stops and the exact error is passed back to the caller to display to the
 user.
 """
 
+import re
+
 import xbmcvfs
+
+_VIDEO_EXTENSIONS = (
+    '.mkv', '.mk3d', '.mp4', '.m4v', '.avi', '.divx', '.mov', '.qt', '.wmv', '.asf', '.mpg', '.mpeg', '.m2v',
+    '.ts', '.m2ts', '.mts', '.m2t', '.tp', '.vob', '.iso', '.img', '.webm', '.flv', '.f4v', '.ogm', '.ogv',
+    '.rm', '.rmvb', '.3gp', '.3g2', '.wtv', '.dvr-ms', '.strm',
+)
+
+# What may follow the movie's base name for a video that belongs to it: an
+# extra ("-trailer", ".sample"...) or a part, written the way Kodi recognizes
+# it when stacking ("-cd1", "-part2", "-disc a"...).
+_COMPANION_VIDEO_SUFFIX = re.compile(
+    r'[-.](?:(?:trailer|sample|behindthescenes|deleted(?:scene)?|featurette|interview)s?[-_. ]?\d*'
+    r'|(?:cd|dvd|part|pt|dis[ck])[-_. ]*(?:\d+|[a-d]))',
+    re.IGNORECASE)
 
 
 class MoveError(Exception):
@@ -41,18 +57,44 @@ def _basename_without_ext(filename):
     return filename if idx == -1 else filename[:idx]
 
 
-def find_related_files(main_path):
-    """Returns the list of files in the same folder sharing the same base
-    name (e.g. Film.mkv, Film.nfo, Film-poster.jpg, Film-fanart.jpg)."""
+def _is_named_after(filename, base):
+    return filename.startswith((base + '.', base + '-'))
+
+
+def find_related_files(main_path, other_movie_filenames=()):
+    """Returns the list of files in the same folder that belong to the movie
+    (e.g. Film.mkv, Film.nfo, Film.fr.srt, Film-poster.jpg), main file first.
+
+    Sharing the beginning of the name isn't enough: "Alien-3.mkv" also starts
+    with "Alien-" but is another movie, and "Alien-3.srt" or
+    "Alien-3-poster.jpg" belong to it. So a video only follows if it is an
+    extra or a part of this movie (see _COMPANION_VIDEO_SUFFIX); any other
+    video stays, along with everything named after it.
+
+    `other_movie_filenames` holds the files of this folder that have their own
+    library entry (see videodb.get_other_movie_filenames). They always stay,
+    even if named like a part ("Dune-part2.mkv"): only the entry of the chosen
+    movie is updated, theirs would keep the old path."""
     directory, filename = _split(main_path)
     base = _basename_without_ext(filename)
+    other_movies = {name.lower() for name in other_movie_filenames}
 
-    dirs, files = xbmcvfs.listdir(directory)
-    related = [f for f in files if f == filename or f.startswith(base + '.') or f.startswith(base + '-')]
+    _dirs, files = xbmcvfs.listdir(directory)
+    related = [f for f in files if f != filename and _is_named_after(f, base)]
 
-    # The main file must come first and appear only once.
-    if filename in related:
-        related.remove(filename)
+    # Compared in lowercase: "ALIEN-3.mkv" and "Alien-3.srt" go together, the
+    # SMB share itself ignores case.
+    lower_base = base.lower()
+    for video in (f.lower() for f in files if f != filename):
+        if not video.endswith(_VIDEO_EXTENSIONS) or not _is_named_after(video, lower_base):
+            continue
+        video_base = _basename_without_ext(video)
+        suffix = video_base[len(lower_base):]  # empty if only the extension differs (Film.mp4)
+        if video not in other_movies and (not suffix or _COMPANION_VIDEO_SUFFIX.fullmatch(suffix)):
+            continue
+        related = [f for f in related
+                   if f.lower() != video and not (suffix and _is_named_after(f.lower(), video_base))]
+
     return [directory + filename] + [directory + f for f in related]
 
 
