@@ -65,6 +65,10 @@ msgctxt "#30024"
 msgid "'%s' was moved and updated, but the automatic online refresh failed:[CR][CR]%s[CR][CR]Its artwork may not display correctly until a manual refresh succeeds."
 msgstr ""
 
+msgctxt "#30025"
+msgid "The movie was not moved: its library entry could not be updated. Its files are still in their original folder.[CR][CR]%s[CR][CR]If Kodi is scanning the library, wait until it finishes, then try again."
+msgstr ""
+
 msgctxt "#30030"
 msgid "Scanning the library for broken artwork..."
 msgstr ""

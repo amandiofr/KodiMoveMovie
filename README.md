@@ -47,6 +47,8 @@ même pour un gros fichier.
   connexion internet. Si ça échoue, un message le dit, et le film est quand même déplacé.
 - En cas de problème avec le NAS, l'add-on ne copie jamais le fichier à la place : il remet tout en place et
   affiche l'erreur.
+- Si la fiche ne peut pas être mise à jour (par exemple pendant un scan de la bibliothèque), le film est remis
+  dans son dossier d'origine et un message le dit. Il suffit de réessayer un peu plus tard.
 
 ## Licence
 

@@ -27,6 +27,10 @@ import xbmc
 import xbmcvfs
 
 
+# How long to wait for Kodi to release the database before giving up.
+_BUSY_TIMEOUT_MS = 5000
+
+
 class VideoDbError(Exception):
     """`code` is a stable identifier the caller maps to a localized string
     (see resources/lib/errors.py); `params` holds the values to format it
@@ -67,7 +71,7 @@ def _connect(retries=5, delay=0.5):
     for _ in range(retries):
         try:
             conn = sqlite3.connect(_db_path(), timeout=10)
-            conn.execute('PRAGMA busy_timeout = 5000')
+            conn.execute('PRAGMA busy_timeout = %d' % _BUSY_TIMEOUT_MS)
             return conn
         except sqlite3.OperationalError as e:
             last_err = e
@@ -105,13 +109,17 @@ def get_movie_file_info(dbid):
 def get_other_movie_filenames(dbid):
     """Returns the set of filenames, in the folder of this movie, that belong
     to OTHER movies of the library. They have their own entry, which a move of
-    this movie doesn't update: their files must stay where they are."""
-    id_file, id_path, _current_dir, _filename = get_movie_file_info(dbid)
+    this movie doesn't update: their files must stay where they are.
+
+    Raises VideoDbError if the database can't be read."""
     conn = _connect()
     try:
+        id_file, id_path, _current_dir, _filename = get_movie_file_info(dbid)
         rows = conn.execute(
             'SELECT files.strFilename FROM movie JOIN files ON files.idFile = movie.idFile '
             'WHERE files.idPath = ? AND files.idFile != ?', (id_path, id_file)).fetchall()
+    except sqlite3.Error as e:
+        raise VideoDbError('db_locked', str(e)) from e
     finally:
         conn.close()
 
@@ -533,6 +541,9 @@ def update_movie_path(dbid, old_dir, old_filename, new_dir, new_filename, art_pa
     PathNotLibraryKnown rather than blindly creating a row: 'path''s other
     columns (parent, content, scraper) are managed by Kodi and a malformed
     row could disrupt the next scan.
+
+    Whatever the exception raised, the database is left unchanged: the
+    caller can then put the files back.
     """
     conn = _connect()
     try:
@@ -576,6 +587,9 @@ def update_movie_path(dbid, old_dir, old_filename, new_dir, new_filename, art_pa
 
         conn.commit()
         return unmatched_art
+    except sqlite3.Error as e:
+        conn.rollback()
+        raise VideoDbError('db_locked', str(e)) from e
     except Exception:
         conn.rollback()
         raise

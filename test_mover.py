@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from urllib.parse import quote
@@ -37,6 +38,8 @@ class FakeKodi:
     root = None
     dialogs = []
     refreshed = []
+    renames = []
+    refuse_rename = staticmethod(lambda src, dest: False)
 
 
 def _real(path):
@@ -53,6 +56,9 @@ def _listdir(path):
 
 
 def _rename(src, dest):
+    if FakeKodi.refuse_rename(src, dest):
+        return False
+    FakeKodi.renames.append((src, dest))
     os.rename(_real(src), _real(dest))
     return True
 
@@ -78,7 +84,8 @@ class _Addon:
     def getLocalizedString(self, string_id):
         # Number of %s expected by each message used here.
         return '#%d%s' % (string_id, {30009: ' %s', 30010: ' %s %s', 30023: ' %s', 30014: ' %s', 30015: ' %s',
-                                      30016: ' %s', 30024: ' %s %s'}.get(string_id, ''))
+                                      30016: ' %s', 30024: ' %s %s', 30025: ' %s', 30061: ' %s',
+                                      30065: ' %s%s %s%s'}.get(string_id, ''))
 
 
 def _json_rpc(payload):
@@ -113,6 +120,8 @@ class TempNasTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, FakeKodi.root)
         FakeKodi.dialogs = []
         FakeKodi.refreshed = []
+        FakeKodi.renames = []
+        FakeKodi.refuse_rename = lambda src, dest: False
         os.makedirs(_real(SRC))
         os.makedirs(_real(DEST))
 
@@ -188,8 +197,8 @@ class RelatedFilesTest(TempNasTest):
         self.assertEqual(self.files(DEST), sorted(['Alien.mkv'] + [n.replace('Alien', 'Alien (1)') for n in ALIEN]))
 
 
-class DatabaseMatchesDiskTest(TempNasTest):
-    """Runs the whole "Move to..." action and compares the database with the disk."""
+class DatabaseTest(TempNasTest):
+    """Runs the whole "Move to..." action against a small video database."""
 
     def setUp(self):
         super().setUp()
@@ -235,6 +244,10 @@ class DatabaseMatchesDiskTest(TempNasTest):
             path = context.videodb._decode_art_url(url)
             self.assertTrue(os.path.exists(_real(path)), path)
 
+
+class DatabaseMatchesDiskTest(DatabaseTest):
+    """The database must describe the files really moved."""
+
     def test_only_the_chosen_movie_changes(self):
         self.create(*ALIEN, *ALIEN_3)
         self.add_movie(1, 'Alien.mkv', [('poster', 'Alien-poster.jpg'), ('fanart', 'Alien-fanart.jpg')])
@@ -275,22 +288,6 @@ class DatabaseMatchesDiskTest(TempNasTest):
         self.assertEqual(self.files(SRC), ['Dune-part2-poster.jpg', 'Dune-part2.mkv'])
         self.assert_database_matches_disk()
 
-    def test_unreadable_database_before_the_move(self):
-        self.create(*ALIEN, *ALIEN_3)
-        self.add_movie(1, 'Alien.mkv')
-
-        def locked(_dbid):
-            raise sqlite3.OperationalError('database is locked')
-
-        original = context.videodb.get_other_movie_filenames
-        context.videodb.get_other_movie_filenames = locked
-        self.addCleanup(setattr, context.videodb, 'get_other_movie_filenames', original)
-
-        self.move(1, 'Alien.mkv')
-
-        self.assertEqual(self.files(DEST), sorted(ALIEN))
-        self.assertEqual(self.files(SRC), sorted(ALIEN_3))
-
     def test_stacked_parts_of_another_entry_stay(self):
         self.create('Alien.mkv', 'Alien-cd1.avi', 'Alien-cd2.avi')
         self.add_movie(1, 'Alien.mkv')
@@ -300,6 +297,117 @@ class DatabaseMatchesDiskTest(TempNasTest):
 
         self.assertEqual(self.files(DEST), ['Alien.mkv'])
         self.assertEqual(self.files(SRC), ['Alien-cd1.avi', 'Alien-cd2.avi'])
+
+
+class DatabaseFailureTest(DatabaseTest):
+    """The entry can't be updated: the files must not stay moved without it."""
+
+    def setUp(self):
+        super().setUp()
+        self.set_busy_timeout(50)
+        self.create(*ALIEN, *ALIEN_3)
+        self.add_movie(1, 'Alien.mkv', [('poster', 'Alien-poster.jpg'), ('fanart', 'Alien-fanart.jpg')])
+        self.add_movie(3, 'Alien-3.mkv', [('poster', 'Alien-3-poster.jpg')])
+
+    def set_busy_timeout(self, milliseconds):
+        videodb = context.videodb
+        self.addCleanup(setattr, videodb, '_BUSY_TIMEOUT_MS', videodb._BUSY_TIMEOUT_MS)
+        videodb._BUSY_TIMEOUT_MS = milliseconds
+
+    def lock(self, statement):
+        """Another connection (Kodi itself) holds the database."""
+        conn = sqlite3.connect(self.db_path, isolation_level=None, check_same_thread=False)
+        self.addCleanup(conn.close)
+        return conn, conn.execute(statement)
+
+    def assert_nothing_changed(self, dest=()):
+        self.assertEqual(self.files(SRC), sorted(ALIEN + ALIEN_3))
+        self.assertEqual(self.files(DEST), sorted(dest))
+        self.assertEqual(self.movie_path(1), SRC + 'Alien.mkv')
+        self.assert_database_matches_disk()
+        self.assertEqual(FakeKodi.refreshed, [])
+
+    def assert_single_dialog(self, string_id, *contents):
+        self.assertEqual(len(FakeKodi.dialogs), 1, FakeKodi.dialogs)
+        for text in ('#%d' % string_id,) + contents:
+            self.assertIn(text, FakeKodi.dialogs[0])
+
+    def test_locked_for_writing(self):
+        conn, _ = self.lock('BEGIN IMMEDIATE')
+        self.move(1, 'Alien.mkv')
+        conn.execute('ROLLBACK')
+        self.assert_nothing_changed()
+        self.assert_single_dialog(30025, 'locked')
+
+    def test_locked_for_reading_too(self):
+        conn, _ = self.lock('BEGIN EXCLUSIVE')
+        self.move(1, 'Alien.mkv')
+        conn.execute('ROLLBACK')
+        self.assert_nothing_changed()
+        self.assert_single_dialog(30025, 'locked')
+        self.assertEqual(FakeKodi.renames, [], 'no file is touched if the database cannot even be read')
+
+    def test_commit_refused(self):
+        # An unfinished read lets the transaction start, but not commit.
+        conn, _cursor = self.lock('SELECT * FROM art')
+        self.move(1, 'Alien.mkv')
+        self.assertGreater(len(FakeKodi.renames), 0)
+        conn.close()
+        self.assert_nothing_changed()
+        self.assert_single_dialog(30025, 'locked')
+
+    def test_short_lock_is_waited_for(self):
+        self.set_busy_timeout(5000)
+        conn, _ = self.lock('BEGIN IMMEDIATE')
+        timer = threading.Timer(0.3, conn.execute, ['ROLLBACK'])
+        timer.start()
+        self.move(1, 'Alien.mkv')
+        timer.join()
+        self.assertEqual(self.files(DEST), sorted(ALIEN))
+        self.assertEqual(FakeKodi.dialogs, [])
+        self.assert_database_matches_disk()
+
+    def test_incremented_names_are_restored(self):
+        self.create('Alien.mkv', folder=DEST)
+        conn, _ = self.lock('BEGIN IMMEDIATE')
+        self.move(1, 'Alien.mkv')
+        conn.execute('ROLLBACK')
+        self.assert_nothing_changed(dest=['Alien.mkv'])
+
+    def test_entry_changed_meanwhile(self):
+        self.sql("UPDATE files SET strFilename = 'Other.mkv' WHERE idFile = 1001")
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.files(SRC), sorted(ALIEN + ALIEN_3))
+        self.assertEqual(self.files(DEST), [])
+        self.assert_single_dialog(30025, 'Other.mkv')
+
+    def test_unexpected_error(self):
+        def broken(*_args):
+            raise ValueError('unexpected')
+
+        self.addCleanup(setattr, context.videodb, '_rewrite_art_url', context.videodb._rewrite_art_url)
+        context.videodb._rewrite_art_url = broken
+        self.move(1, 'Alien.mkv')
+        self.assert_nothing_changed()
+        self.assert_single_dialog(30025, 'unexpected')
+
+    def test_file_that_cannot_be_restored_is_reported(self):
+        FakeKodi.refuse_rename = lambda src, dest: src == DEST + 'Alien.nfo'
+        conn, _ = self.lock('BEGIN IMMEDIATE')
+        self.move(1, 'Alien.mkv')
+        conn.execute('ROLLBACK')
+        self.assertEqual(self.files(DEST), ['Alien.nfo'])
+        self.assertEqual(self.files(SRC), sorted(set(ALIEN + ALIEN_3) - {'Alien.nfo'}))
+        self.assert_single_dialog(30015, 'locked', DEST + 'Alien.nfo')
+        self.assertNotIn('Alien.mkv', FakeKodi.dialogs[0])
+
+    def test_unknown_destination_folder_still_moves(self):
+        # Documented choice: the file is moved, the user scans the folder.
+        self.sql('DELETE FROM path WHERE idPath = 3')
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.files(DEST), sorted(ALIEN))
+        self.assertEqual(self.movie_path(1), SRC + 'Alien.mkv')
+        self.assert_single_dialog(30016, DEST)
 
 
 if __name__ == '__main__':

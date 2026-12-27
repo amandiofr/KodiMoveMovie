@@ -6,7 +6,6 @@ kodi.context.item extension in addon.xml).
 """
 
 import os
-import sqlite3
 import sys
 from urllib.parse import urlparse, urlunparse
 
@@ -106,11 +105,12 @@ def main():
 
     try:
         other_movie_filenames = videodb.get_other_movie_filenames(dbid)
-    except (videodb.VideoDbError, sqlite3.Error) as e:
-        # Not blocking: the file names alone are then used to tell the other
-        # movies apart.
-        xbmc.log('[context.movemovie] autres films du dossier non lus en base : %s' % e, xbmc.LOGWARNING)
-        other_movie_filenames = ()
+    except videodb.VideoDbError as e:
+        # If the database can't even be read, the movie's entry couldn't be
+        # updated afterwards: stop before touching any file.
+        xbmc.log('[context.movemovie] %s' % e, xbmc.LOGERROR)
+        DIALOG.ok(ADDON.getAddonInfo('name'), _(30025, errors.localize(ADDON, e)))
+        return
 
     related_files = mover.find_related_files(current_path, other_movie_filenames)
 
@@ -131,6 +131,32 @@ def main():
     try:
         unmatched_art = videodb.update_movie_path(
             dbid, current_dir, old_filename, dest_dir, new_filename, art_path_map)
+    except videodb.PathNotLibraryKnown:
+        # The file is moved on disk, but this destination folder isn't yet
+        # known to the Kodi library: no scan or scrape is triggered
+        # automatically (deliberate choice). The movie's DB entry therefore
+        # still has the old path; a manual scan of that folder, done by the
+        # user whenever they want, is required. A dialog (not a plain
+        # notification) so this case isn't missed: it's precisely the one
+        # that looks like it happens silently.
+        xbmc.log('[context.movemovie] %s : dossier de destination (%s) inconnu de la bibliothèque, DB non mise à jour'
+                  % (current_path, dest_dir), xbmc.LOGWARNING)
+        DIALOG.ok(ADDON.getAddonInfo('name'), _(30016, dest_dir))
+    except Exception as e:
+        # The database is unchanged (typically locked by Kodi): put the files
+        # back, so that the entry still points to an existing file. Any
+        # exception, not only VideoDbError: stopping here would leave the
+        # files moved without their entry, and without any message.
+        xbmc.log('[context.movemovie] fiche non mise à jour, fichiers remis en place : %s' % e, xbmc.LOGERROR)
+        not_restored = mover.restore_files(list(zip(related_files, new_paths)))
+        if not_restored:
+            details = '[CR]'.join([errors.localize(ADDON, e), ''] + [dest for _src, dest in not_restored])
+            xbmc.log('[context.movemovie] fichier(s) non remis en place : %s' % not_restored, xbmc.LOGERROR)
+            DIALOG.ok(ADDON.getAddonInfo('name'), _(30015, details))
+        else:
+            DIALOG.ok(ADDON.getAddonInfo('name'), _(30025, errors.localize(ADDON, e)))
+        return
+    else:
         DIALOG.notification(ADDON.getAddonInfo('name'), _(30011), icon=xbmcgui.NOTIFICATION_INFO)
         if unmatched_art:
             # The move and the movie's DB update succeeded, but at least
@@ -150,21 +176,6 @@ def main():
             xbmc.log('[context.movemovie] rafraîchissement après déplacement échoué pour %s : %s'
                       % (title, refresh_failures[0][1]), xbmc.LOGWARNING)
             DIALOG.ok(ADDON.getAddonInfo('name'), _(30024, title, refresh_failures[0][1]))
-    except videodb.PathNotLibraryKnown:
-        # The file is moved on disk, but this destination folder isn't yet
-        # known to the Kodi library: no scan or scrape is triggered
-        # automatically (deliberate choice). The movie's DB entry therefore
-        # still has the old path; a manual scan of that folder, done by the
-        # user whenever they want, is required. A dialog (not a plain
-        # notification) so this case isn't missed: it's precisely the one
-        # that looks like it happens silently.
-        xbmc.log('[context.movemovie] %s : dossier de destination (%s) inconnu de la bibliothèque, DB non mise à jour'
-                  % (current_path, dest_dir), xbmc.LOGWARNING)
-        DIALOG.ok(ADDON.getAddonInfo('name'), _(30016, dest_dir))
-    except videodb.VideoDbError as e:
-        xbmc.log('[context.movemovie] %s' % e, xbmc.LOGERROR)
-        DIALOG.ok(ADDON.getAddonInfo('name'), _(30015, errors.localize(ADDON, e)))
-        return
 
     xbmc.executebuiltin('Container.Refresh')
     xbmc.log('[context.movemovie] %s -> %s' % (current_path, new_main_path), xbmc.LOGINFO)

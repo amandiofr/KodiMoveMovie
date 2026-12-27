@@ -164,6 +164,12 @@ def move_files(file_paths, dest_dir):
         return new_paths
 
     except MoveError:
-        for src, dest in reversed(moved):
-            xbmcvfs.rename(dest, src)
+        restore_files(moved)
         raise
+
+
+def restore_files(moved):
+    """Undoes a move: puts each file of `moved`, a list of (src, dest), back
+    where it came from. Returns those that could not be put back (normally
+    none), in the same format."""
+    return [(src, dest) for src, dest in reversed(moved) if not xbmcvfs.rename(dest, src)]

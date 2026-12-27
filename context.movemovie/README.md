@@ -29,6 +29,8 @@ Cet addon utilise donc l'approche recommandée par le wiki Kodi ("HOW-TO:Update 
 
 **Si `rename()` échoue** (serveur/partage qui refuse l'opération), l'addon **n'essaie jamais de copier** à la place — il annule ce qui a déjà été déplacé dans le même lot (remise en place automatique) et vous indique l'erreur exacte renvoyée par le serveur.
 
+**Si la base ne peut pas être mise à jour** (verrouillée par Kodi, par exemple pendant un scan ou un nettoyage de la bibliothèque), l'addon attend 5 secondes, puis remet les fichiers dans leur dossier d'origine et vous prévient : la fiche et les fichiers restent toujours d'accord. Si un fichier ne peut pas être remis en place, le message donne son emplacement.
+
 ### Quels fichiers suivent le film
 
 Pour `Alien.mkv`, les fichiers du même dossier dont le nom commence par `Alien.` ou `Alien-` sont examinés :
