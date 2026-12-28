@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addon id="context.movemovie"
        name="Déplacer le film"
-       version="3.1.2"
+       version="3.1.3"
        provider-name="amandiofr">
 
     <requires>
@@ -31,8 +31,8 @@
     <extension point="xbmc.addon.metadata">
         <summary lang="fr_FR">Déplace un film vers un autre dossier de catégorie tout en conservant ses infos Kodi</summary>
         <summary lang="en_GB">Move a movie to another category folder while keeping its Kodi library info</summary>
-        <description lang="fr_FR">Ajoute une action "Déplacer vers..." dans le menu contextuel d'un film. Le fichier (et ses fichiers associés .nfo/poster/fanart) est déplacé physiquement vers un autre sous-dossier via les API Kodi (compatible SMB), la bibliothèque Kodi est mise à jour directement en base pour conserver titre, jaquette, résumé, acteurs, réalisateur, genres, note et statut vu/non vu, puis le film est automatiquement rafraîchi en ligne pour garantir l'affichage correct de sa jaquette.</description>
-        <description lang="en_GB">Adds a "Move to..." action to a movie's context menu. The file (and its associated .nfo/poster/fanart files) is physically moved to another subfolder using Kodi's own APIs (SMB-compatible), the Kodi library is updated directly in the database to keep title, artwork, plot, cast, director, genres, rating and watched status, and the movie is then automatically refreshed online to ensure its artwork displays correctly.</description>
+        <description lang="fr_FR">Ajoute une action "Déplacer vers..." dans le menu contextuel d'un film. Le fichier (et ses fichiers associés .nfo/poster/fanart) est déplacé physiquement vers un autre sous-dossier via les API Kodi (compatible SMB), et la bibliothèque Kodi est mise à jour directement en base pour conserver titre, jaquette, résumé, acteurs, réalisateur, genres, note et statut vu/non vu, sans aucune recherche en ligne.</description>
+        <description lang="en_GB">Adds a "Move to..." action to a movie's context menu. The file (and its associated .nfo/poster/fanart files) is physically moved to another subfolder using Kodi's own APIs (SMB-compatible), and the Kodi library is updated directly in the database to keep title, artwork, plot, cast, director, genres, rating and watched status, without looking anything up online.</description>
         <platform>all</platform>
         <license>GPL-3.0-only</license>
         <assets>

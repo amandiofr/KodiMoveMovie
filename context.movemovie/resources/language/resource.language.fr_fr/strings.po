@@ -61,13 +61,13 @@ msgctxt "#30023"
 msgid "The movie was moved and updated, but this artwork could not be matched in the library and still points to its old location:[CR][CR]%s"
 msgstr "Le film a été déplacé et mis à jour, mais cette jaquette/fanart n'a pas pu être retrouvée en bibliothèque et pointe encore vers son ancien emplacement :[CR][CR]%s"
 
-msgctxt "#30024"
-msgid "'%s' was moved and updated, but the automatic online refresh failed:[CR][CR]%s[CR][CR]Its artwork may not display correctly until a manual refresh succeeds."
-msgstr "« %s » a été déplacé et mis à jour, mais le rafraîchissement en ligne automatique a échoué :[CR][CR]%s[CR][CR]Sa jaquette risque de ne pas s'afficher correctement tant qu'un rafraîchissement manuel n'aura pas réussi."
-
 msgctxt "#30025"
 msgid "The movie was not moved: its library entry could not be updated. Its files are still in their original folder.[CR][CR]%s[CR][CR]If Kodi is scanning the library, wait until it finishes, then try again."
 msgstr "Le film n'a pas été déplacé : sa fiche n'a pas pu être mise à jour. Ses fichiers sont toujours dans leur dossier d'origine.[CR][CR]%s[CR][CR]Si Kodi est en train de scanner la bibliothèque, attendez la fin puis réessayez."
+
+msgctxt "#30026"
+msgid "This movie is a DVD or Blu-ray (a whole folder): this addon can only move movies made of a single file."
+msgstr "Ce film est un DVD ou un Blu-ray (un dossier complet) : cette extension ne sait déplacer que les films en un seul fichier."
 
 msgctxt "#30030"
 msgid "Scanning the library for broken artwork..."

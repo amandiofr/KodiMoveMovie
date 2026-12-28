@@ -28,6 +28,7 @@ sys.path.insert(0, ADDON_DIR)
 NAS = 'smb://NAS/'
 SRC = NAS + 'Films/A voir/'
 DEST = NAS + 'Films/Science-Fiction/'
+CACHE = 'special://temp/archive_cache/'
 
 ALIEN = ['Alien.mkv', 'Alien.srt', 'Alien.fr.srt', 'Alien.nfo', 'Alien-poster.jpg', 'Alien-fanart.jpg']
 ALIEN_3 = ['Alien-3.mkv', 'Alien-3.srt', 'Alien-3.fr.srt', 'Alien-3.nfo', 'Alien-3-poster.jpg', 'Alien-3-fanart.jpg']
@@ -37,7 +38,9 @@ class FakeKodi:
     """State shared by the stubs, reset before each test."""
     root = None
     dialogs = []
-    refreshed = []
+    requests = []
+    announced = []
+    refuse_update = False
     renames = []
     refuse_rename = staticmethod(lambda src, dest: False)
 
@@ -45,6 +48,8 @@ class FakeKodi:
 def _real(path):
     if path == 'special://database/':
         return FakeKodi.root
+    if path.startswith(CACHE):
+        return os.path.join(FakeKodi.root, 'cache', path[len(CACHE):])
     assert path.startswith(NAS), path
     return os.path.join(FakeKodi.root, *[s for s in path[len(NAS):].split('/') if s])
 
@@ -83,15 +88,32 @@ class _Addon:
 
     def getLocalizedString(self, string_id):
         # Number of %s expected by each message used here.
-        return '#%d%s' % (string_id, {30009: ' %s', 30010: ' %s %s', 30023: ' %s', 30014: ' %s', 30015: ' %s',
-                                      30016: ' %s', 30024: ' %s %s', 30025: ' %s', 30061: ' %s',
+        return '#%d%s' % (string_id, {30009: ' %s', 30010: ' %s %s', 30021: ' %s', 30023: ' %s', 30014: ' %s', 30015: ' %s',
+                                      30016: ' %s', 30025: ' %s', 30061: ' %s',
                                       30065: ' %s%s %s%s'}.get(string_id, ''))
 
 
 def _json_rpc(payload):
+    """Behaves like Kodi 21 (CVideoLibrary::SetMovieDetails, then
+    CVideoDatabase::SetPlayCount): OnUpdate is only announced if the play
+    count or the date of last play changes."""
     request = json.loads(payload)
-    if request['method'] == 'VideoLibrary.RefreshMovie':
-        FakeKodi.refreshed.append(request['params']['movieid'])
+    FakeKodi.requests.append(request['method'])
+    if FakeKodi.refuse_update or request['method'] != 'VideoLibrary.SetMovieDetails':
+        return json.dumps({'error': {'message': 'refused'}})
+    params = request['params']
+    conn = sqlite3.connect(os.path.join(FakeKodi.root, 'MyVideos131.db'), timeout=0)
+    try:
+        id_file, count, date = conn.execute(
+            'SELECT idFile, playCount, lastPlayed FROM movie JOIN files USING (idFile) WHERE idMovie = ?',
+            (params['movieid'],)).fetchall()[0]
+        if params['lastplayed'] != (date or ''):
+            conn.execute('UPDATE files SET playCount = ?, lastPlayed = ? WHERE idFile = ?',
+                         (count or None, params['lastplayed'] or ('today' if count else None), id_file))
+            conn.commit()
+            FakeKodi.announced.append(params['movieid'])
+    finally:
+        conn.close()
     return json.dumps({'result': 'OK'})
 
 
@@ -103,7 +125,7 @@ def _install_stubs():
 
     module('xbmc', LOGINFO=0, LOGERROR=1, LOGWARNING=2, LOGDEBUG=3, log=lambda *a: None,
            executeJSONRPC=_json_rpc, executebuiltin=lambda *a: None)
-    module('xbmcvfs', listdir=_listdir, rename=_rename, translatePath=_real,
+    module('xbmcvfs', listdir=_listdir, rename=_rename, translatePath=_real, delete=lambda path: os.remove(_real(path)),
            exists=lambda path: os.path.exists(_real(path)))
     module('xbmcgui', Dialog=_Dialog, NOTIFICATION_INFO='i', NOTIFICATION_WARNING='w', NOTIFICATION_ERROR='e')
     module('xbmcaddon', Addon=_Addon)
@@ -119,11 +141,14 @@ class TempNasTest(unittest.TestCase):
         FakeKodi.root = tempfile.mkdtemp(prefix='kodimovemovie-')
         self.addCleanup(shutil.rmtree, FakeKodi.root)
         FakeKodi.dialogs = []
-        FakeKodi.refreshed = []
+        FakeKodi.requests = []
+        FakeKodi.announced = []
+        FakeKodi.refuse_update = False
         FakeKodi.renames = []
         FakeKodi.refuse_rename = lambda src, dest: False
         os.makedirs(_real(SRC))
         os.makedirs(_real(DEST))
+        os.makedirs(_real(CACHE))
 
     def create(self, *names, folder=SRC):
         for name in names:
@@ -204,8 +229,9 @@ class DatabaseTest(TempNasTest):
         super().setUp()
         self.db_path = os.path.join(FakeKodi.root, 'MyVideos131.db')
         self.sql('CREATE TABLE path (idPath INTEGER PRIMARY KEY, strPath TEXT, idParentPath INTEGER)')
-        self.sql('CREATE TABLE files (idFile INTEGER PRIMARY KEY, idPath INTEGER, strFilename TEXT)')
-        self.sql('CREATE TABLE movie (idMovie INTEGER PRIMARY KEY, idFile INTEGER)')
+        self.sql('CREATE TABLE files (idFile INTEGER PRIMARY KEY, idPath INTEGER, strFilename TEXT, '
+                 'playCount INTEGER, lastPlayed TEXT)')
+        self.sql('CREATE TABLE movie (idMovie INTEGER PRIMARY KEY, idFile INTEGER, c19 TEXT, c22 TEXT, c23 TEXT)')
         self.sql('CREATE TABLE art (art_id INTEGER PRIMARY KEY, media_id INTEGER, media_type TEXT, type TEXT, url TEXT)')
         self.sql('INSERT INTO path VALUES (1, ?, NULL), (2, ?, 1), (3, ?, 1)', NAS + 'Films/', SRC, DEST)
 
@@ -219,15 +245,18 @@ class DatabaseTest(TempNasTest):
             conn.close()
 
     def add_movie(self, dbid, filename, art=()):
-        self.sql('INSERT INTO files VALUES (?, 2, ?)', dbid + 1000, filename)
-        self.sql('INSERT INTO movie VALUES (?, ?)', dbid, dbid + 1000)
+        self.sql('INSERT INTO files (idFile, idPath, strFilename) VALUES (?, 2, ?)', dbid + 1000, filename)
+        self.sql("INSERT INTO movie VALUES (?, ?, '', ?, '2')", dbid, dbid + 1000, SRC + filename)
         for art_type, name in art:
             self.sql("INSERT INTO art (media_id, media_type, type, url) VALUES (?, 'movie', ?, ?)",
                      dbid, art_type, 'image://' + quote(SRC + name, safe='') + '/')
 
-    def move(self, dbid, filename):
-        tag = types.SimpleNamespace(getDbId=lambda: dbid, getTitle=lambda: filename)
-        sys.listitem = types.SimpleNamespace(getVideoInfoTag=lambda: tag, getPath=lambda: SRC + filename)
+    def move(self, dbid, filename, item_path=None):
+        """`item_path`: address of the selected item, when it isn't the file."""
+        tag = types.SimpleNamespace(getDbId=lambda: dbid, getTitle=lambda: filename,
+                                    getFilenameAndPath=lambda: self.movie_path(dbid))
+        sys.listitem = types.SimpleNamespace(getVideoInfoTag=lambda: tag,
+                                             getPath=lambda: item_path or SRC + filename)
         context.main()
 
     def movie_path(self, dbid):
@@ -236,6 +265,17 @@ class DatabaseTest(TempNasTest):
 
     def art_urls(self, dbid):
         return [url for (url,) in self.sql('SELECT url FROM art WHERE media_id = ? ORDER BY art_id', dbid)]
+
+    def add_thumb(self, dbid, url):
+        self.sql("INSERT INTO art (media_id, media_type, type, url) VALUES (?, 'movie', 'thumb', ?)", dbid, url)
+
+    def recognized_in_folder(self, id_path):
+        """Movies Kodi recognizes when browsing this folder, the way it does
+        it itself (CVideoDatabase::GetItemsForPath, then LoadVideoInfo)."""
+        folder = self.sql('SELECT strPath FROM path WHERE idPath = ?', id_path)[0][0]
+        on_disk = {folder + name for name in self.files(folder)}
+        rows = self.sql('SELECT idMovie, c22 FROM movie WHERE c23 = ?', str(id_path))
+        return sorted(dbid for dbid, base_path in rows if base_path in on_disk)
 
     def assert_database_matches_disk(self):
         for (dbid,) in self.sql('SELECT idMovie FROM movie'):
@@ -263,7 +303,9 @@ class DatabaseMatchesDiskTest(DatabaseTest):
         self.assertEqual(self.art_urls(3), art_3)
         self.assert_database_matches_disk()
         self.assertEqual(FakeKodi.dialogs, [], 'no warning about a poster of the other movie')
-        self.assertEqual(FakeKodi.refreshed, [1])
+        self.assertEqual(self.recognized_in_folder(2), [3])
+        self.assertEqual(self.recognized_in_folder(3), [1])
+        self.assertEqual(set(FakeKodi.requests), {'VideoLibrary.SetMovieDetails'}, 'nothing looked up online')
 
     def test_renamed_batch(self):
         self.create(*ALIEN, *ALIEN_3)
@@ -274,6 +316,7 @@ class DatabaseMatchesDiskTest(DatabaseTest):
         self.move(1, 'Alien.mkv')
 
         self.assertEqual(self.movie_path(1), DEST + 'Alien (1).mkv')
+        self.assertEqual(self.recognized_in_folder(3), [1])
         self.assertEqual(self.files(SRC), sorted(ALIEN_3))
         self.assert_database_matches_disk()
 
@@ -297,6 +340,145 @@ class DatabaseMatchesDiskTest(DatabaseTest):
 
         self.assertEqual(self.files(DEST), ['Alien.mkv'])
         self.assertEqual(self.files(SRC), ['Alien-cd1.avi', 'Alien-cd2.avi'])
+
+
+class LibraryListTest(DatabaseTest):
+    """In the movie list and on the home screen, the selected item has a
+    library address (videodb://), not the address of its file."""
+
+    LIBRARY_ITEM = 'videodb://movies/titles/1?xsp=%7b%22type%22%3a%22movies%22%7d'
+
+    def test_moved_from_the_movie_list(self):
+        self.create(*ALIEN)
+        self.add_movie(1, 'Alien.mkv', [('poster', 'Alien-poster.jpg'), ('fanart', 'Alien-fanart.jpg')])
+
+        self.move(1, 'Alien.mkv', self.LIBRARY_ITEM)
+
+        self.assertEqual(FakeKodi.dialogs, [])
+        self.assertEqual(self.files(DEST), sorted(ALIEN))
+        self.assertEqual(self.files(SRC), [])
+        self.assertEqual(self.recognized_in_folder(3), [1])
+        self.assert_database_matches_disk()
+
+    def test_entry_left_on_an_older_folder_is_repaired(self):
+        self.create(*ALIEN)
+        self.add_movie(1, 'Alien.mkv')
+        self.sql("UPDATE movie SET c22 = ?, c23 = '1'", NAS + 'Films/Alien.mkv')
+
+        self.move(1, 'Alien.mkv', self.LIBRARY_ITEM)
+
+        self.assertEqual(self.recognized_in_folder(3), [1])
+
+    def test_disc_is_refused(self):
+        """A DVD is a whole folder: moving only its VIDEO_TS.IFO would break it."""
+        self.create('VIDEO_TS.IFO', 'VTS_01_1.VOB')
+        self.add_movie(1, 'VIDEO_TS.IFO')
+
+        for item_path in (self.LIBRARY_ITEM, SRC + 'VIDEO_TS.IFO', SRC):
+            FakeKodi.dialogs.clear()
+            self.move(1, 'VIDEO_TS.IFO', item_path)
+
+            self.assertEqual(self.files(SRC), ['VIDEO_TS.IFO', 'VTS_01_1.VOB'], item_path)
+            self.assertEqual(self.files(DEST), [], item_path)
+            self.assertEqual(len(FakeKodi.dialogs), 1, item_path)
+
+
+class EntryStaysCompleteTest(DatabaseTest):
+    """After the move, the entry must be right without any online refresh."""
+
+    THUMB = 'image://video@smb%3a%2f%2fNAS%2fFilms%2f'
+
+    def setUp(self):
+        super().setUp()
+        self.create('Alien.mkv', 'Alien.srt', 'Alien.nfo')
+        self.add_movie(1, 'Alien.mkv')
+
+    def play_state(self):
+        return self.sql('SELECT playCount, lastPlayed FROM files WHERE idFile = 1001')[0]
+
+    def test_video_thumb_is_written_like_kodi_does(self):
+        self.add_thumb(1, self.THUMB + 'A%20voir%2fAlien.mkv/')
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.art_urls(1), [self.THUMB + 'Science-Fiction%2fAlien.mkv/'])
+
+    def test_thumb_broken_by_an_older_version_is_repaired(self):
+        self.add_thumb(1, 'image://video%40smb%3A%2F%2FNAS%2FFilms%2FA%20voir%2FAlien.mkv/')
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.art_urls(1), [self.THUMB + 'Science-Fiction%2fAlien.mkv/'])
+
+    def test_online_poster_is_untouched(self):
+        poster = 'https://image.tmdb.org/t/p/original/x.jpg'
+        self.sql("INSERT INTO art (media_id, media_type, type, url) VALUES (1, 'movie', 'poster', ?)", poster)
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.art_urls(1), [poster])
+
+    def test_path_left_behind_by_an_older_version_is_repaired(self):
+        self.sql("UPDATE movie SET c22 = ?, c23 = '9'", NAS + 'Films/Drame/Alien.mkv')
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.recognized_in_folder(3), [1])
+
+    def test_movie_in_its_own_folder(self):
+        self.sql("UPDATE movie SET c22 = ?, c23 = '1'", SRC)
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.sql('SELECT c22, c23 FROM movie'), [(DEST, '1')])
+
+    def test_unrecognized_path_column_is_left_alone(self):
+        self.sql("UPDATE movie SET c22 = 'something else', c23 = 'x'")
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.sql('SELECT c22, c23 FROM movie'), [('something else', 'x')])
+        self.assertEqual(self.movie_path(1), DEST + 'Alien.mkv')
+
+    def test_local_trailer_follows_but_online_one_is_untouched(self):
+        self.create('Alien-trailer.mkv')
+        self.sql('UPDATE movie SET c19 = ?', SRC + 'Alien-trailer.mkv')
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.sql('SELECT c19 FROM movie'), [(DEST + 'Alien-trailer.mkv',)])
+
+    def test_online_trailer_is_untouched(self):
+        trailer = 'plugin://plugin.video.youtube/play/?video_id=abc'
+        self.sql('UPDATE movie SET c19 = ?', trailer)
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.sql('SELECT c19 FROM movie'), [(trailer,)])
+
+    def test_kodi_is_told_and_the_play_state_is_kept(self):
+        for state in ((None, None), (1, '2026-12-27 22:57:28'), (None, '2026-12-27 22:57:28'),
+                      (2, '2000-01-01 00:00:00')):
+            with self.subTest(state=state):
+                self.sql('UPDATE files SET playCount = ?, lastPlayed = ?', *state)
+                FakeKodi.announced = []
+                context.videodb.notify_kodi(1)
+                self.assertEqual(FakeKodi.announced, [1, 1])
+                self.assertEqual(self.play_state(), state)
+
+    def test_watched_without_a_date_is_not_given_one(self):
+        self.sql('UPDATE files SET playCount = 1')
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.play_state(), (1, None))
+
+    def test_play_state_is_restored_if_kodi_stops_answering(self):
+        self.sql("UPDATE files SET playCount = 1, lastPlayed = '2026-12-27 22:57:28'")
+        original = context.videodb._set_last_played
+
+        def fails_the_second_time(dbid, value):
+            context.videodb._set_last_played = lambda *_args: False
+            return original(dbid, value)
+
+        self.addCleanup(setattr, context.videodb, '_set_last_played', original)
+        context.videodb._set_last_played = fails_the_second_time
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.play_state(), (1, '2026-12-27 22:57:28'))
+
+    def test_move_is_valid_even_if_kodi_refuses_the_update(self):
+        FakeKodi.refuse_update = True
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.recognized_in_folder(3), [1])
+        self.assertEqual(self.play_state(), (None, None))
+        self.assertEqual(FakeKodi.dialogs, [])
+
+    def test_only_video_lists_are_removed_from_the_cache(self):
+        self.create('vdb-1.fi', 'sp-1.fi', '10025-1.fi', 'mdb-1.fi', '10502-1.fi', 'vdb-notes.txt', folder=CACHE)
+        self.move(1, 'Alien.mkv')
+        self.assertEqual(self.files(CACHE), ['10502-1.fi', 'mdb-1.fi', 'vdb-notes.txt'])
 
 
 class DatabaseFailureTest(DatabaseTest):
@@ -325,7 +507,8 @@ class DatabaseFailureTest(DatabaseTest):
         self.assertEqual(self.files(DEST), sorted(dest))
         self.assertEqual(self.movie_path(1), SRC + 'Alien.mkv')
         self.assert_database_matches_disk()
-        self.assertEqual(FakeKodi.refreshed, [])
+        self.assertEqual(self.recognized_in_folder(2), [1, 3])
+        self.assertEqual(FakeKodi.requests, [])
 
     def assert_single_dialog(self, string_id, *contents):
         self.assertEqual(len(FakeKodi.dialogs), 1, FakeKodi.dialogs)

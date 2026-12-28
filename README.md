@@ -43,8 +43,10 @@ même pour un gros fichier.
   bien déplacé, mais il faudra relancer un scan de ce dossier pour le retrouver.
 - **Déplacer vers...** n'apparaît que sur les films déjà dans la bibliothèque Kodi, pas sur les séries.
 - Le film doit être dans un sous-dossier de catégorie, pas directement à la racine.
-- Après le déplacement, la fiche est rafraîchie en ligne pour que la jaquette s'affiche bien : il faut une
-  connexion internet. Si ça échoue, un message le dit, et le film est quand même déplacé.
+- Les DVD et Blu-ray rangés en dossier complet (`VIDEO_TS`, `BDMV`) ne peuvent pas être déplacés : un message le dit,
+  et rien n'est touché.
+- Le déplacement ne recherche rien en ligne : la fiche du film est gardée telle quelle, et une connexion internet
+  n'est pas nécessaire.
 - En cas de problème avec le NAS, l'add-on ne copie jamais le fichier à la place : il remet tout en place et
   affiche l'erreur.
 - Si la fiche ne peut pas être mise à jour (par exemple pendant un scan de la bibliothèque), le film est remis

@@ -6,8 +6,8 @@ There is no official JSON-RPC method to change a movie's file path
 (VideoLibrary.SetMovieDetails has no 'file' parameter): this is the
 approach documented by the Kodi wiki itself ("HOW-TO:Update SQL databases
 when files move") and used by well-known addons like Database Cleaner. It
-directly modifies the 'path' and 'files' tables (joined by idPath), and
-'art' for local artwork.
+directly modifies the 'files' table (joined to 'path' by idPath), the two
+path columns of 'movie' (c22 and c23), and 'art' for local artwork.
 
 WARNING: this direct write is not backed up anywhere by this script. Back
 up your database before first use (see README). On a SQLite lock (Kodi
@@ -21,7 +21,7 @@ import os
 import re
 import sqlite3
 import time
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import unquote, urlparse
 
 import xbmc
 import xbmcvfs
@@ -29,6 +29,11 @@ import xbmcvfs
 
 # How long to wait for Kodi to release the database before giving up.
 _BUSY_TIMEOUT_MS = 5000
+
+# Lists kept on disk by Kodi: "vdb-" library, "sp-" smart playlists, "10025-"
+# folders browsed in the video window (10025 is the id of that window).
+_LISTING_CACHE_DIR = 'special://temp/archive_cache/'
+_VIDEO_LISTING_PREFIXES = ('vdb-', 'sp-', '10025-')
 
 
 class VideoDbError(Exception):
@@ -185,6 +190,7 @@ def _find_path_id(cur, current_id_path, new_dir):
 
 _IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.tbn', '.gif')
 _LOCAL_SCHEMES = ('smb://', 'nfs://', 'afp://', 'file://')
+_UNENCODED = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!()')
 
 
 def _decode_art_url(url):
@@ -199,13 +205,24 @@ def _decode_art_url(url):
     return url
 
 
-def _rewrap_art_url(old_url, new_path):
+def _kodi_encode(text):
+    """Encodes `text` exactly like Kodi's own CURL::Encode (lowercase
+    hexadecimal, "-_.!()" kept as is): Kodi looks images up in its cache by
+    comparing these strings."""
+    return ''.join(chr(b) if chr(b) in _UNENCODED else '%%%02x' % b for b in text.encode('utf-8'))
+
+
+def _rewrap_art_url(old_url, prefix, new_path):
     """Rebuilds an `art.url` value pointing to `new_path`, in the same
-    format (encoded `image://` or raw path) as `old_url`."""
+    format (encoded `image://` or raw path) as `old_url`.
+
+    `prefix` (e.g. 'video@', see _split_special_prefix) must stay outside the
+    encoding: with 'video%40' Kodi no longer sees a request to extract a
+    thumbnail, and tries to open an address of type "video@smb", which fails."""
     if old_url.startswith('image://'):
-        wrapped = 'image://' + quote(new_path, safe='')
+        wrapped = 'image://' + prefix + _kodi_encode(new_path)
         return wrapped + '/' if old_url.endswith('/') else wrapped
-    return new_path
+    return prefix + new_path
 
 
 def _split_special_prefix(decoded):
@@ -258,7 +275,7 @@ def _rewrite_art_url(url, path_map):
     basename = decoded.rsplit('/', 1)[-1]
     if basename in basename_map:
         old_path, new_path = basename_map[basename]
-        return _rewrap_art_url(url, prefix + new_path), old_path
+        return _rewrap_art_url(url, prefix, new_path), old_path
 
     return None, None
 
@@ -380,7 +397,7 @@ def apply_art_repair(fixes):
         cur.execute('BEGIN IMMEDIATE')
         for f in applicable:
             prefix, _real = _split_special_prefix(_decode_art_url(f['old_url']))
-            new_url = _rewrap_art_url(f['old_url'], prefix + f['candidate_path'])
+            new_url = _rewrap_art_url(f['old_url'], prefix, f['candidate_path'])
             cur.execute('UPDATE art SET url = ? WHERE art_id = ?', (new_url, f['art_id']))
         conn.commit()
         return len(applicable)
@@ -524,6 +541,89 @@ def refresh_movies(movie_ids, progress_callback=None):
     return successes, failures
 
 
+def _update_movie_columns(cur, dbid, old_dir, old_filename, new_id_path, new_filename, art_path_map):
+    """Updates the paths stored in the 'movie' row itself: c22 (path of the
+    movie), c23 (idPath of the folder containing it) and c19 (trailer, when it
+    is a local file that followed the movie).
+
+    c22 and c23 are what Kodi uses to recognize a file as a library movie when
+    browsing a folder (CVideoDatabase::GetItemsForPath). Left on the old
+    folder, the movie shows there without its poster nor its information."""
+    cur.execute('SELECT c19, c22 FROM movie WHERE idMovie = ?', (dbid,))
+    trailer, base_path = (value or '' for value in cur.fetchone())
+    cur.execute('SELECT strPath, idParentPath FROM path WHERE idPath = ?', (new_id_path,))
+    new_dir, new_parent_id = cur.fetchone()
+
+    # Compared by filename: a previous move by an older version of this addon
+    # may have left c22 on yet another folder.
+    if base_path.rsplit('/', 1)[-1] == old_filename:
+        cur.execute('UPDATE movie SET c22 = ?, c23 = ? WHERE idMovie = ?',
+                    (new_dir + new_filename, str(new_id_path), dbid))
+    elif base_path == old_dir:
+        # Source configured with "movies are in separate folders".
+        cur.execute('UPDATE movie SET c22 = ?, c23 = ? WHERE idMovie = ?', (new_dir, str(new_parent_id), dbid))
+
+    if _is_local_path(trailer):
+        new_trailer, _matched = _rewrite_art_url(trailer, art_path_map)
+        if new_trailer is not None:
+            cur.execute('UPDATE movie SET c19 = ? WHERE idMovie = ?', (new_trailer, dbid))
+
+
+def _clear_listing_cache():
+    """Deletes the video lists Kodi keeps on disk (library lists, smart
+    playlists, folders of the video window): they still hold the old path.
+    Kodi does the same itself (CUtil::DeleteVideoDatabaseDirectoryCache)."""
+    _dirs, files = xbmcvfs.listdir(_LISTING_CACHE_DIR)
+    for name in files:
+        if name.startswith(_VIDEO_LISTING_PREFIXES) and name.endswith('.fi'):
+            xbmcvfs.delete(_LISTING_CACHE_DIR + name)
+
+
+def _set_last_played(dbid, value):
+    """Returns True if Kodi accepted the change."""
+    request = {
+        'jsonrpc': '2.0', 'id': 1,
+        'method': 'VideoLibrary.SetMovieDetails',
+        'params': {'movieid': dbid, 'lastplayed': value},
+    }
+    return 'error' not in json.loads(xbmc.executeJSONRPC(json.dumps(request)))
+
+
+def notify_kodi(dbid):
+    """Makes Kodi reread the entry of this movie, entirely locally: nothing is
+    looked up online and the entry isn't recreated.
+
+    Kodi can't know that its database was modified by SQL: its home screen
+    would keep offering the old path. It only rereads its lists after an
+    OnUpdate announcement, which SetMovieDetails sends if the play count or the
+    date of last play changes. So that date is changed, then put back."""
+    _clear_listing_cache()
+
+    conn = _connect()
+    try:
+        query = 'SELECT files.idFile, playCount, lastPlayed FROM movie JOIN files USING (idFile) WHERE idMovie = ?'
+        # fetchall: an unfinished read would keep Kodi from writing.
+        state = conn.execute(query, (dbid,)).fetchall()
+        id_file, play_count, last_played = state[0]
+        if play_count and not last_played:
+            # Kodi would replace the missing date with today's.
+            return
+
+        temporary = '2000-01-01 00:00:00' if last_played != '2000-01-01 00:00:00' else '2000-01-01 00:00:01'
+        try:
+            if _set_last_played(dbid, temporary):
+                _set_last_played(dbid, last_played or '')
+        finally:
+            if conn.execute(query, (dbid,)).fetchall() != state:
+                conn.execute('UPDATE files SET playCount = ?, lastPlayed = ? WHERE idFile = ?',
+                             (play_count, last_played, id_file))
+                conn.commit()
+    except sqlite3.Error as e:
+        raise VideoDbError('db_locked', str(e)) from e
+    finally:
+        conn.close()
+
+
 def update_movie_path(dbid, old_dir, old_filename, new_dir, new_filename, art_path_map):
     """Applies the move from old_dir to new_dir to the database for this
     movie, along with any rename (old_filename -> new_filename, when the
@@ -563,6 +663,7 @@ def update_movie_path(dbid, old_dir, old_filename, new_dir, new_filename, art_pa
             'UPDATE files SET idPath = ?, strFilename = ? WHERE idFile = ?',
             (new_id_path, new_filename, id_file)
         )
+        _update_movie_columns(cur, dbid, old_dir, old_filename, new_id_path, new_filename, art_path_map)
 
         cur.execute(
             "SELECT art_id, url FROM art WHERE media_id = ? AND media_type = 'movie'",

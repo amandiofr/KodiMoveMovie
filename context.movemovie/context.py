@@ -53,6 +53,26 @@ def _root_and_category(current_dir):
     return root, segments[-1]
 
 
+def _movie_path(listitem, tag):
+    """Address of the movie's file.
+
+    When browsing folders, the selected item is the file itself. In the movie
+    list and on the home screen, it's a library address
+    (videodb://movies/titles/12), with no folder to deduce anything from:
+    Kodi then gives the real file in the movie's info."""
+    path = listitem.getPath()
+    if path.startswith('videodb://'):
+        path = tag.getFilenameAndPath()
+    return path
+
+
+def _is_disc(path):
+    """True for a DVD or Blu-ray: the movie is a whole folder, whereas this
+    addon only moves files named after the movie."""
+    filename = path[path.rfind('/') + 1:].lower()
+    return filename in ('', 'video_ts.ifo', 'index.bdmv', 'movieobject.bdmv')
+
+
 def _choose_destination(title, current_relative, folders):
     if not folders:
         DIALOG.notification(ADDON.getAddonInfo('name'), _(30020), icon=xbmcgui.NOTIFICATION_WARNING)
@@ -70,11 +90,15 @@ def main():
     tag = listitem.getVideoInfoTag()
 
     dbid = tag.getDbId()
-    current_path = listitem.getPath()
+    current_path = _movie_path(listitem, tag)
     title = tag.getTitle() or current_path
 
     if dbid is None or dbid <= 0 or not current_path:
         DIALOG.notification(ADDON.getAddonInfo('name'), _(30013), icon=xbmcgui.NOTIFICATION_ERROR)
+        return
+
+    if _is_disc(current_path):
+        DIALOG.ok(ADDON.getAddonInfo('name'), _(30026))
         return
 
     current_dir = current_path[:current_path.rfind('/') + 1]
@@ -168,14 +192,13 @@ def main():
                       xbmc.LOGWARNING)
             DIALOG.ok(ADDON.getAddonInfo('name'), _(30023, details))
 
-        # Always refresh online: rewriting the path in SQL alone doesn't
-        # always make the poster display correctly again — only a genuine
-        # refresh (re-scrape) guarantees it.
-        _successes, refresh_failures = videodb.refresh_movies([(dbid, title)])
-        if refresh_failures:
-            xbmc.log('[context.movemovie] rafraîchissement après déplacement échoué pour %s : %s'
-                      % (title, refresh_failures[0][1]), xbmc.LOGWARNING)
-            DIALOG.ok(ADDON.getAddonInfo('name'), _(30024, title, refresh_failures[0][1]))
+        # The entry is complete: nothing to look up online. Kodi only has to
+        # reread it. If that fails, the move is still valid, and the lists
+        # catch up the next time Kodi starts.
+        try:
+            videodb.notify_kodi(dbid)
+        except Exception as e:
+            xbmc.log('[context.movemovie] listes de Kodi non actualisées : %s' % e, xbmc.LOGWARNING)
 
     xbmc.executebuiltin('Container.Refresh')
     xbmc.log('[context.movemovie] %s -> %s' % (current_path, new_main_path), xbmc.LOGINFO)

@@ -63,14 +63,15 @@ def main():
 
     # --- Test 2: _rewrite_art_url preserves the video@ prefix on rewrap ---
     old_thumb = 'image://' + __import__('urllib.parse', fromlist=['quote']).quote(
-        'video@smb://192.168.1.116:445/Share/Films/Animes/200 Wolf 2024.mkv', safe='') + '/'
+        'video@smb://192.0.2.10:445/Share/Films/Animes/200 Wolf 2024.mkv', safe='') + '/'
     path_map = {
-        'smb://192.168.1.116:445/Share/Films/Animes/A voir/200 Wolf 2024.mkv':
-            'smb://192.168.1.116:445/Share/Films/Animes/200 Wolf 2024.mkv',
+        'smb://192.0.2.10:445/Share/Films/Animes/A voir/200 Wolf 2024.mkv':
+            'smb://192.0.2.10:445/Share/Films/Animes/200 Wolf 2024.mkv',
     }
     new_url, matched = videodb._rewrite_art_url(old_thumb, path_map)
     print('rewritten thumb url:', new_url)
-    assert new_url is not None and 'video%40' in new_url, 'the video@ prefix must be preserved (encoded)'
+    assert new_url == ('image://video@smb%3a%2f%2f192.0.2.10%3a445%2fShare%2fFilms%2fAnimes%2f'
+                       '200%20Wolf%202024.mkv/'), 'same writing as Kodi, video@ outside the encoding'
     print('_rewrite_art_url prefix preservation: OK')
 
     # --- Test 3: find_local_video_thumbs / delete_local_video_thumbs ---

@@ -61,12 +61,12 @@ msgctxt "#30023"
 msgid "The movie was moved and updated, but this artwork could not be matched in the library and still points to its old location:[CR][CR]%s"
 msgstr ""
 
-msgctxt "#30024"
-msgid "'%s' was moved and updated, but the automatic online refresh failed:[CR][CR]%s[CR][CR]Its artwork may not display correctly until a manual refresh succeeds."
-msgstr ""
-
 msgctxt "#30025"
 msgid "The movie was not moved: its library entry could not be updated. Its files are still in their original folder.[CR][CR]%s[CR][CR]If Kodi is scanning the library, wait until it finishes, then try again."
+msgstr ""
+
+msgctxt "#30026"
+msgid "This movie is a DVD or Blu-ray (a whole folder): this addon can only move movies made of a single file."
 msgstr ""
 
 msgctxt "#30030"
